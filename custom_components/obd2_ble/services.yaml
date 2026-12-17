@@ -8,3 +8,94 @@ attempt_to_connect:
       required: false
       selector:
         text:
+
+release_ble:
+  name: Release OBD2 BLE Connection
+  description: Drops the house BLE GATT session so a phone BLE proxy can own the dongle.
+  fields:
+    entry_id:
+      name: Config entry ID
+      description: Optional OBD2 BLE config entry ID. Required when multiple OBD2 BLE adapters are configured.
+      required: false
+      selector:
+        text:
+
+resume_ble:
+  name: Resume OBD2 BLE Connection
+  description: Ends handoff mode and resumes normal HA-side BLE polling.
+  fields:
+    entry_id:
+      name: Config entry ID
+      description: Optional OBD2 BLE config entry ID. Required when multiple OBD2 BLE adapters are configured.
+      required: false
+      selector:
+        text:
+
+dump_bluetooth_candidates:
+  name: Dump Bluetooth Candidates
+  description: Returns current HA Bluetooth advertisements that could be the OBD2 adapter.
+  fields:
+    entry_id:
+      name: Config entry ID
+      description: Optional OBD2 BLE config entry ID. Required when multiple OBD2 BLE adapters are configured.
+      required: false
+      selector:
+        text:
+
+phone_gate:
+  name: Phone Gate
+  description: Tells OBD2 BLE whether the phone/Torque side owns the OBD2 adapter or Home Assistant may resume BLE polling.
+  fields:
+    torque_allowed:
+      name: Torque allowed
+      description: True when the phone/stereo gate is open and Torque should own the adapter; false when Home Assistant may resume.
+      required: true
+      selector:
+        boolean:
+    stereo_connected:
+      name: Stereo connected
+      description: Whether the phone is currently connected to the Fit stereo.
+      required: false
+      selector:
+        boolean:
+    source:
+      name: Source
+      description: Optional sender name, such as torque_gate.
+      required: false
+      selector:
+        text:
+    device_name:
+      name: Device name
+      description: Optional triggering Bluetooth device name.
+      required: false
+      selector:
+        text:
+    event:
+      name: Event
+      description: Optional sender event name.
+      required: false
+      selector:
+        text:
+    entry_id:
+      name: Config entry ID
+      description: Optional OBD2 BLE config entry ID. If omitted, all loaded OBD2 BLE entries receive the gate event.
+      required: false
+      selector:
+        text:
+
+probe_raw:
+  name: Probe Raw OBD Command
+  description: Sends one raw ELM/OBD command over the active OBD2 BLE connection and returns the raw response. Intended for diagnostics and PID discovery.
+  fields:
+    command:
+      name: Command
+      description: Raw ELM command to send, for example AT RV or 22 2201.
+      required: true
+      selector:
+        text:
+    entry_id:
+      name: Config entry ID
+      description: Optional OBD2 BLE config entry ID. Required when multiple OBD2 BLE adapters are configured.
+      required: false
+      selector:
+        text:

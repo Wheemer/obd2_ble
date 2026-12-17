@@ -1,8 +1,38 @@
 {
-"services": {
+  "services": {
     "attempt_to_connect": {
       "name": "Attempt to connect to car",
       "description": "Connects briefly to check if the car is reachable. Useful if long polling intervals are used and you have indication that the car is reachable again.",
+      "fields": {
+        "entry_id": {
+          "name": "Config entry ID",
+          "description": "Optional OBD2 BLE config entry ID. Required when multiple OBD2 BLE adapters are configured."
+        }
+      }
+    },
+    "release_ble": {
+      "name": "Release OBD2 BLE connection",
+      "description": "Drop the house BLE GATT session so a phone BLE proxy can own the dongle.",
+      "fields": {
+        "entry_id": {
+          "name": "Config entry ID",
+          "description": "Optional OBD2 BLE config entry ID. Required when multiple OBD2 BLE adapters are configured."
+        }
+      }
+    },
+    "resume_ble": {
+      "name": "Resume OBD2 BLE connection",
+      "description": "End handoff mode and resume normal HA-side BLE polling.",
+      "fields": {
+        "entry_id": {
+          "name": "Config entry ID",
+          "description": "Optional OBD2 BLE config entry ID. Required when multiple OBD2 BLE adapters are configured."
+        }
+      }
+    },
+    "dump_bluetooth_candidates": {
+      "name": "Dump Bluetooth candidates",
+      "description": "Return current HA Bluetooth advertisements that could be the OBD2 adapter.",
       "fields": {
         "entry_id": {
           "name": "Config entry ID",
@@ -25,8 +55,8 @@
         "title": "Configure Connection",
         "description": "Set up the Bluetooth connection parameters for your OBD-II device.",
         "data": {
-          "characteristic_read_uuid": "Read (RX) Characteristic",
-          "characteristic_write_uuid": "Write (TX) Characteristic",
+          "characteristic_uuid_read": "Read (RX) Characteristic",
+          "characteristic_uuid_write": "Write (TX) Characteristic",
           "protocol": "OBD2 Bus Architecture Standard"
         }
       },
@@ -52,7 +82,8 @@
         "description": "Please select which subsystem of your OBD-II integration profile you want to adjust.",
         "menu_options": {
           "polling": "Configure polling parameters & sleep states",
-          "commands_select": "Select and configure monitored commands"
+          "commands_select": "Select and configure monitored commands",
+          "torque_backfeed": "Configure Torque backfeed publisher"
         }
       },
       "polling": {
@@ -63,6 +94,18 @@
           "fast_poll": "Active/Ignition-On Polling Interval (seconds)",
           "slow_poll": "Idle/Engine-Off Polling Interval (seconds)",
           "xs_poll": "Out of Range/Extra-Slow Connection Sweep (seconds)"
+        }
+      },
+      "torque_backfeed": {
+        "title": "Torque Backfeed Publisher",
+        "description": "Publish OBD2 BLE readings to Home Assistant's Torque endpoint. When enabled, this integration polls internally and skips its own local sensor entities so the Torque integration owns the visible sensors.",
+        "data": {
+          "torque_backfeed_enabled": "Enable Torque backfeed mode",
+          "torque_backfeed_url": "Torque web-server URL",
+          "torque_backfeed_user_email": "Torque user email / identifier",
+          "torque_backfeed_vehicle_id": "Torque vehicle ID",
+          "torque_backfeed_bearer_token": "Bearer token",
+          "torque_backfeed_interval": "Minimum publish interval (seconds)"
         }
       },
       "commands_select": {

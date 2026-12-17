@@ -12,6 +12,7 @@ from .const import (
     CONF_CHARACTERISTIC_UUID_READ,
     CONF_CHARACTERISTIC_UUID_WRITE,
     CONF_HW_VERSION,
+    CONF_TORQUE_BACKFEED_BEARER_TOKEN,
 )
 from .coordinator import Obd2BleConfigEntry
 
@@ -19,6 +20,7 @@ TO_REDACT = {
     CONF_ADDRESS,
     CONF_CHARACTERISTIC_UUID_READ,
     CONF_CHARACTERISTIC_UUID_WRITE,
+    CONF_TORQUE_BACKFEED_BEARER_TOKEN,
 }
 
 
@@ -36,8 +38,11 @@ async def async_get_config_entry_diagnostics(
         },
         "coordinator": {
             "ble_found": coordinator.ble_found(),
+            "ble_reachable": coordinator.ble_reachable(),
             "ble_connected": coordinator.ble_connected(),
             "car_connected": coordinator.car_connected(),
+            "connection_state": coordinator.connection_state_value(),
+            "last_connect_duration_ms": coordinator.last_connect_duration_ms_value(),
             "active_command_count": coordinator.active_command_count(),
             "active_commands": sorted(command.name for command in coordinator.active_commands),
             "polling_interval_seconds": coordinator.update_interval_seconds(),
@@ -47,9 +52,28 @@ async def async_get_config_entry_diagnostics(
                 else None
             ),
             "last_error": coordinator.last_error,
+            "phone_gate": {
+                "active": coordinator.phone_gate_active,
+                "last_event": coordinator.phone_gate_last_event,
+                "last_event_at": (
+                    coordinator.phone_gate_last_event_at.isoformat()
+                    if coordinator.phone_gate_last_event_at
+                    else None
+                ),
+            },
+            "bluetooth_candidates": coordinator.bluetooth_candidate_diagnostics(),
             "cached_response_count": len(coordinator._cache_data),
             "supported_pids": coordinator._supported_pids,
             "supported_commands": sorted(command.name for command in coordinator._supported_cmds),
             "hw_version": entry.data.get(CONF_HW_VERSION),
+            "torque_backfeed": {
+                "enabled": coordinator.torque_backfeed.enabled,
+                "last_successful_publish": (
+                    coordinator.torque_backfeed.last_successful_publish.isoformat()
+                    if coordinator.torque_backfeed.last_successful_publish
+                    else None
+                ),
+                "last_error": coordinator.torque_backfeed.last_error,
+            },
         },
     }
