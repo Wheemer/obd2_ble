@@ -43,10 +43,19 @@ from .const import (
     CONF_FAST_POLL,
     CONF_SLOW_POLL,
     CONF_XS_POLL,
+    CONF_BLE_TIMEOUT,
+    CONF_TORQUE_BACKFEED_BEARER_TOKEN,
+    CONF_TORQUE_BACKFEED_ENABLED,
+    CONF_TORQUE_BACKFEED_INTERVAL,
+    CONF_TORQUE_BACKFEED_URL,
+    CONF_TORQUE_BACKFEED_USER_EMAIL,
+    CONF_TORQUE_BACKFEED_VEHICLE_ID,
     DEFAULT_CACHED_VALUES,
     DEFAULT_FAST_POLL,
     DEFAULT_SLOW_POLL,
     DEFAULT_XS_POLL,
+    DEFAULT_BLE_TIMEOUT,
+    DEFAULT_TORQUE_BACKFEED_INTERVAL,
 
     CONF_COMMANDS,
     CONF_COMMAND,
@@ -54,20 +63,35 @@ from .const import (
     CONF_UNIT,
     CONF_DEVICE_CLASS,
     CONF_STATE_CLASS,
+    REMOVED_COMMAND_NAMES,
 )
 from .obdii.transport_ble import TransportBLE
-from .obdii.transport_ble_identifiers import AVAILABLE_OBD2_CLASSES, BaseOBD2, advertisement_matches
-from .enhanced_commands import command_label, ext_commands
+from .obdii.transport_ble_identifiers import (
+    AVAILABLE_OBD2_CLASSES,
+    BaseOBD2,
+    advertisement_matches,
+)
+from .enhanced_commands import available_enhanced_commands, command_label, get_command
+from .command_options import command_configs_from_options
 from .sensor import get_list_of_units, propose_icon_from_command, propose_sensor_device_class, propose_sensor_state_class
 
 _LOGGER = logging.getLogger(__name__)
 
 
+def _characteristic_label(characteristic: BleakGATTCharacteristic) -> str:
+    """Return a stable label for a BLE characteristic option."""
+    handle = getattr(characteristic, "handle", "unknown")
+    properties = ", ".join(characteristic.properties) or "no properties"
+    return (
+        f"{characteristic.description} {characteristic.uuid.split('-')[0]} "
+        f"(handle {handle}; {properties})"
+    )
+
+
 class ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
     """Config flow handler."""
 
-    VERSION = 1
-    CONNECTION_CLASS = config_entries.CONN_CLASS_LOCAL_POLL
+    VERSION = 2
 
     def __init__(self) -> None:
         """Initialize."""
@@ -92,7 +116,10 @@ class ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
     ) -> type[BaseOBD2] | None:
         """Check if device is supported by an available OBD2 BLE class."""
         for obd2_class in AVAILABLE_OBD2_CLASSES:
-            if all([advertisement_matches(matcher, discovery_info.advertisement, discovery_info.address) for matcher in obd2_class.matcher_dict_list()]):
+            if any(
+                advertisement_matches(matcher, discovery_info.advertisement, discovery_info.address)
+                for matcher in obd2_class.matcher_dict_list()
+            ):
                 _LOGGER.debug(
                     "Device %s (%s) detected as '%s'",
                     discovery_info.name,
@@ -127,6 +154,7 @@ class ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         errors: dict[str, str] = {}
 
         if user_input is not None:
+            auto_configured = False
             self._discovery_info = self._discovered_devices[user_input[CONF_ADDRESS]]
             await self.async_set_unique_id(
                 self._discovery_info.address, raise_on_progress=False
@@ -138,6 +166,7 @@ class ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                     _LOGGER.debug("Auto-configuring device %s using class %s", self._discovery_info.name, obdii_dev.__name__)
                     self._characteristic_uuid_read = obdii_dev.uuid_rx()
                     self._characteristic_uuid_write = obdii_dev.uuid_tx()
+                    auto_configured = True
                 else:
                     _LOGGER.warning("Device %s does not match any known OBD2 classes, auto-configuration may fail", self._discovery_info.name)
 
@@ -163,6 +192,9 @@ class ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                     )
                     errors["base"] = "cannot_connect"
                 else:
+                    if auto_configured:
+                        await self._transport.async_close()
+                        return self._async_create_obd2_entry()
                     return await self.async_step_connection()
 
 
@@ -201,6 +233,19 @@ class ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             errors=errors,
         )
 
+    def _async_create_obd2_entry(self) -> config_entries.ConfigFlowResult:
+        """Create a config entry with the selected BLE connection settings."""
+        assert self._discovery_info is not None, "Discovery info should have been set by now"
+        return self.async_create_entry(
+            title=self._discovery_info.name,
+            data={
+                CONF_ADDRESS: self._discovery_info.address,
+                CONF_CHARACTERISTIC_UUID_READ: self._characteristic_uuid_read,
+                CONF_CHARACTERISTIC_UUID_WRITE: self._characteristic_uuid_write,
+                CONF_PROTOCOL: self._protocol,
+            },
+        )
+
     async def async_step_connection(
         self, user_input: dict[str, Any] | None = None
     ) -> config_entries.ConfigFlowResult:
@@ -227,16 +272,7 @@ class ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                     },
                 )
 
-            assert self._discovery_info is not None, "Discovery info should have been set by now"
-            return self.async_create_entry(
-                title= self._discovery_info.name,
-                data={
-                    CONF_ADDRESS: self._discovery_info.address,
-                    CONF_CHARACTERISTIC_UUID_READ: self._characteristic_uuid_read,
-                    CONF_CHARACTERISTIC_UUID_WRITE: self._characteristic_uuid_write,
-                    CONF_PROTOCOL: self._protocol,
-                },
-            )
+            return self._async_create_obd2_entry()
 
         assert self._transport is not None and self._transport.is_connected(), "Transport should have been initialized and connected by now"
         characteristics: list[BleakGATTCharacteristic] = []
@@ -254,7 +290,7 @@ class ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                             options=[
                                 {
                                     "value": characteristic.uuid,
-                                    "label": f"{characteristic.description} {characteristic.uuid.split('-')[0]}"
+                                    "label": _characteristic_label(characteristic)
                                 } for characteristic in characteristics],
                             mode=selector.SelectSelectorMode.DROPDOWN,
                             translation_key="ble_read_characteristics",
@@ -265,7 +301,7 @@ class ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                             options=[
                                 {
                                     "value": characteristic.uuid,
-                                    "label": f"{characteristic.description} {characteristic.uuid.split('-')[0]}"
+                                    "label": _characteristic_label(characteristic)
                                 } for characteristic in characteristics],
                             mode=selector.SelectSelectorMode.DROPDOWN,
                             translation_key="ble_write_characteristics",
@@ -322,7 +358,7 @@ class Obd2BleOptionsFlowHandler(config_entries.OptionsFlowWithReload):
 
         return self.async_show_menu(
             step_id="init",
-            menu_options=["polling", "commands_select"],
+            menu_options=["polling", "commands_select", "torque_backfeed"],
         )
 
     async def async_step_polling(
@@ -353,6 +389,63 @@ class Obd2BleOptionsFlowHandler(config_entries.OptionsFlowWithReload):
                     vol.Required(
                         CONF_XS_POLL, default=self._options.get(CONF_XS_POLL, DEFAULT_XS_POLL)
                     ): int,
+                    vol.Required(
+                        CONF_BLE_TIMEOUT,
+                        default=self._options.get(CONF_BLE_TIMEOUT, DEFAULT_BLE_TIMEOUT),
+                    ): vol.All(vol.Coerce(int), vol.Range(min=4, max=15)),
+                }
+            ),
+        )
+
+    async def async_step_torque_backfeed(
+        self, user_input: dict[str, Any] | None = None
+    ) -> config_entries.ConfigFlowResult:
+        """Handle Torque-compatible backfeed setup."""
+
+        if user_input is not None:
+            self._options.update(user_input)
+            if not self._options.get(CONF_TORQUE_BACKFEED_ENABLED):
+                self._options.pop(CONF_TORQUE_BACKFEED_BEARER_TOKEN, None)
+            return self.async_create_entry(
+                title=self.config_entry.data.get(CONF_ADDRESS),
+                data=self._options,
+            )
+
+        return self.async_show_form(
+            step_id="torque_backfeed",
+            data_schema=vol.Schema(
+                {
+                    vol.Required(
+                        CONF_TORQUE_BACKFEED_ENABLED,
+                        default=self._options.get(CONF_TORQUE_BACKFEED_ENABLED, False),
+                    ): bool,
+                    vol.Optional(
+                        CONF_TORQUE_BACKFEED_URL,
+                        default=self._options.get(CONF_TORQUE_BACKFEED_URL, ""),
+                    ): selector.TextSelector(
+                        selector.TextSelectorConfig(type=selector.TextSelectorType.URL)
+                    ),
+                    vol.Optional(
+                        CONF_TORQUE_BACKFEED_USER_EMAIL,
+                        default=self._options.get(CONF_TORQUE_BACKFEED_USER_EMAIL, ""),
+                    ): selector.TextSelector(),
+                    vol.Optional(
+                        CONF_TORQUE_BACKFEED_VEHICLE_ID,
+                        default=self._options.get(CONF_TORQUE_BACKFEED_VEHICLE_ID, ""),
+                    ): selector.TextSelector(),
+                    vol.Optional(
+                        CONF_TORQUE_BACKFEED_BEARER_TOKEN,
+                        default=self._options.get(CONF_TORQUE_BACKFEED_BEARER_TOKEN, ""),
+                    ): selector.TextSelector(
+                        selector.TextSelectorConfig(type=selector.TextSelectorType.PASSWORD)
+                    ),
+                    vol.Required(
+                        CONF_TORQUE_BACKFEED_INTERVAL,
+                        default=self._options.get(
+                            CONF_TORQUE_BACKFEED_INTERVAL,
+                            DEFAULT_TORQUE_BACKFEED_INTERVAL,
+                        ),
+                    ): vol.All(vol.Coerce(int), vol.Range(min=0, max=60)),
                 }
             ),
         )
@@ -363,30 +456,28 @@ class Obd2BleOptionsFlowHandler(config_entries.OptionsFlowWithReload):
         """Handle choosing which commands should be loaded."""
 
         if user_input is not None:
-            if len(user_input[CONF_COMMANDS]) == 0:
-                self._options[CONF_COMMANDS] = []
-                return self.async_create_entry(
-                    title=self.config_entry.data.get(CONF_ADDRESS),
-                    data=self._options,
-                )
-
-            # Save the list of target objects we want to configure sequentially
-            self._selected_commands = [ext_commands[cmd] for cmd in user_input[CONF_COMMANDS]]
-            self._configured_commands = [] # Reset our configuration queue storage
-            return await self.async_step_commands_config()
+            self._options[CONF_COMMANDS] = [
+                {CONF_COMMAND: command_name}
+                for command_name in user_input[CONF_COMMANDS]
+                if command_name not in REMOVED_COMMAND_NAMES
+            ]
+            return self.async_create_entry(
+                title=self.config_entry.data.get(CONF_ADDRESS),
+                data=self._options,
+            )
 
         try:
             _, commands = await self.config_entry.runtime_data.async_get_all_pid_commands(force_refresh=True)
         except UpdateFailed as err:
             _LOGGER.warning("Could not refresh supported OBD commands: %s", err)
             commands = []
-        if pre_configured := self._options.get(CONF_COMMANDS):
+        if pre_configured := command_configs_from_options(self._options):
             for cmd in pre_configured:
                 try:
-                    commands.append(ext_commands[cmd[CONF_COMMAND]])
+                    commands.append(get_command(cmd[CONF_COMMAND]))
                 except KeyError:
                     _LOGGER.warning("Configured command %s is no longer available", cmd[CONF_COMMAND])
-        commands = list(set(commands) | set(ext_commands))
+        commands = list(set(commands) | set(available_enhanced_commands()))
         commands = sorted(commands, key=lambda cmd: (cmd.name, cmd.mode, cmd.pid))
 
         return self.async_show_form(

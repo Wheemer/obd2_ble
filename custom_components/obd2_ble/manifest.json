@@ -3,34 +3,52 @@
   "name": "OBD2 BLE",
   "bluetooth": [
     {
-      "local_name": "OBD2"
+      "local_name": "OBD2*"
     },
     {
-      "local_name": "OBDII"
+      "local_name": "OBDII*"
     },
     {
       "local_name": "VEEPEAK*"
     },
     {
+      "local_name": "VPACK*"
+    },
+    {
+      "local_name": "VPAC*"
+    },
+    {
       "local_name": "Veepeak*"
     },
     {
-      "service_uuid": "0000ffe0-0000-1000-8000-00805f9b34fb"
+      "local_name": "Viecar*"
     },
     {
-      "service_uuid": "0000fff0-0000-1000-8000-00805f9b34fb"
+      "local_name": "Vlink*"
     },
     {
-      "service_uuid": "000018f0-0000-1000-8000-00805f9b34fb"
+      "local_name": "Kiwi*"
     }
   ],
-  "codeowners": ["@dala318"],
+  "codeowners": [
+    "@Wheemer"
+  ],
   "config_flow": true,
-  "dependencies": ["bluetooth_adapters", "bluetooth"],
-  "documentation": "https://github.com/dala318/obd2_ble",
+  "dependencies": [
+    "bluetooth_adapters",
+    "bluetooth"
+  ],
+  "documentation": "https://github.com/Wheemer/obd2_ble",
   "iot_class": "local_polling",
-  "issue_tracker": "https://github.com/dala318/obd2_ble/issues",
-  "loggers": ["obdii", "obd2_ble"],
-  "requirements": ["py-obdii", "bleak", "bleak-retry-connector"],
-  "version": "0.1.0"
+  "issue_tracker": "https://github.com/Wheemer/obd2_ble/issues",
+  "loggers": [
+    "obdii",
+    "obd2_ble"
+  ],
+  "requirements": [
+    "py-obdii",
+    "bleak",
+    "bleak-retry-connector"
+  ],
+  "version": "0.2.0"
 }

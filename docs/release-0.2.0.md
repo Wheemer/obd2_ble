@@ -1,0 +1,1 @@
+Preserves the deployed OBD integration, including Honda/ATF support, phone gating, Torque backfeed, diagnostics and custom commands. Private phone-gate authentication is loaded from local configuration outside the update-managed integration folder. Validation: preserved-source comparison, Python syntax and eight authentication persistence tests.
