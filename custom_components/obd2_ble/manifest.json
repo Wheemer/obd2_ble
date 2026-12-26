@@ -25,6 +25,6 @@
   "iot_class": "local_polling",
   "issue_tracker": "https://github.com/dala318/obd2_ble/issues",
   "loggers": ["obdii", "obd2_ble"],
-  "requirements": ["py-obdii", "bleak", "bleak-retry-connector"],
+  "requirements": ["py-obdii==0.10.5b0", "bleak", "bleak-retry-connector"],
   "version": "0.1.0"
 }

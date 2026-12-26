@@ -66,6 +66,7 @@ class Obd2BleDataUpdateCoordinator(DataUpdateCoordinator[dict[str, Response]]):
         self._supported_pids = []
         self._supported_cmds = []
         self._last_fetch_successful = False
+        self.out_of_range = True
 
         self.transport: TransportBLE | None = None 
         self.api: Connection | None = None
@@ -84,8 +85,13 @@ class Obd2BleDataUpdateCoordinator(DataUpdateCoordinator[dict[str, Response]]):
 
         # self._connect_ble()
 
-    def _connect_ble(self) -> bool:
-        """Connect to the BLE device."""
+    async def _async_connect_ble(self) -> bool:
+        """Connect to the BLE device.
+
+        The obdii library is synchronous and its BLE transport schedules
+        coroutines on the HA event loop and waits for them, so every blocking
+        call must run in the executor, never on the event loop itself.
+        """
 
         if not self.config_entry or not self.config_entry.unique_id:
             _LOGGER.error("No config entry available for coordinator")
@@ -106,8 +112,7 @@ class Obd2BleDataUpdateCoordinator(DataUpdateCoordinator[dict[str, Response]]):
             ble_device=ble_device,
             uuid_write=entry_data.get(CONF_CHARACTERISTIC_UUID_WRITE, DEFAULT_CHARACTERISTIC_UUID_WRITE),
             uuid_read=entry_data.get(CONF_CHARACTERISTIC_UUID_READ, DEFAULT_CHARACTERISTIC_UUID_READ),
-            # timeout=self.config_entry.options.get("timeout", 10.0),
-            loop = self.hass.loop,
+            loop=self.hass.loop,
         )
 
         self.api = Connection(
@@ -119,14 +124,26 @@ class Obd2BleDataUpdateCoordinator(DataUpdateCoordinator[dict[str, Response]]):
             log_level=MISSING,
         )
 
-        self.api.connect()
-        hw_version = self.api.query(at_commands.VERSION_ID)
-        if hw_version is not None:
-            entry_data[CONF_HW_VERSION] = hw_version.value if hw_version else None
-            self.device_info["hw_version"] = hw_version.value if hw_version else None
+        try:
+            await self.hass.async_add_executor_job(self.api.connect)
+            hw_version = await self.hass.async_add_executor_job(self.api.query, at_commands.VERSION_ID)
+        except Exception as err:
+            raise UpdateFailed(f"Error connecting with OBD2: {err}") from err
+        if hw_version is not None and hw_version.value is not None and entry_data.get(CONF_HW_VERSION) != hw_version.value:
+            entry_data[CONF_HW_VERSION] = hw_version.value
+            self.device_info["hw_version"] = hw_version.value
             self.hass.config_entries.async_update_entry(self.config_entry, data=entry_data)
 
         return True
+
+    async def _async_disconnect(self) -> None:
+        """Close the BLE link so the adapter can sleep and the proxy slot is freed."""
+        try:
+            if self.api is not None and self.api.is_connected():
+                await self.hass.async_add_executor_job(self.api.close)
+                _LOGGER.debug("Car seems off, BLE connection closed until next poll")
+        except Exception as err:
+            _LOGGER.debug("Error while closing BLE connection: %s", err)
 
     async def async_shutdown(self) -> None:
         """Shutdown coordinator and any connection."""
@@ -150,6 +167,8 @@ class Obd2BleDataUpdateCoordinator(DataUpdateCoordinator[dict[str, Response]]):
         _LOGGER.debug("Check if the device is still available")
         available = async_address_present(self.hass, self.config_entry.unique_id, connectable=True)
         if not available:
+            self.out_of_range = True
+            await self._async_disconnect()
             _LOGGER.debug("Car out of range? Switch to extra slow polling")
             self.update_interval = timedelta(seconds=self.config_entry.options.get(CONF_XS_POLL, DEFAULT_XS_POLL))
             _LOGGER.debug(
@@ -160,8 +179,9 @@ class Obd2BleDataUpdateCoordinator(DataUpdateCoordinator[dict[str, Response]]):
                 return self._cache_data
             return {}
         
+        self.out_of_range = False
         if self.api is None:
-            if not self._connect_ble():
+            if not await self._async_connect_ble():
                 return {}
 
         assert self.api is not None, "API should be initialized at this point"
@@ -169,6 +189,13 @@ class Obd2BleDataUpdateCoordinator(DataUpdateCoordinator[dict[str, Response]]):
         if not self.api.is_connected():
             try:
                 _LOGGER.info("Device is available but not connected, attempt to connect")
+                # Use a fresh BLEDevice, the best proxy/adapter may have changed.
+                if self.transport is not None and (
+                    ble_device := bluetooth.async_ble_device_from_address(
+                        self.hass, self.config_entry.unique_id, True
+                    )
+                ):
+                    self.transport._ble_device = ble_device
                 await self.hass.async_add_executor_job(self.api.connect)
                 if not self.api.is_connected():
                     raise UpdateFailed("No connection to OBD2 after connect attempt")
@@ -199,6 +226,7 @@ class Obd2BleDataUpdateCoordinator(DataUpdateCoordinator[dict[str, Response]]):
                     "Car is probably off, switch to slow polling: interval = %s",
                     self.update_interval,
                 )
+                await self._async_disconnect()
             else:
                 self._last_fetch_successful = True
                 self.update_interval = timedelta(seconds=self.config_entry.options.get(CONF_FAST_POLL, DEFAULT_FAST_POLL))
