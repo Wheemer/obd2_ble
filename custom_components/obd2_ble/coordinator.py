@@ -246,6 +246,15 @@ class Obd2BleDataUpdateCoordinator(DataUpdateCoordinator[dict[str, Response]]):
         if self._supported_pids and self._supported_cmds and not force_refresh:
             return self._supported_pids, self._supported_cmds
 
+        # The regular update closes the link while no data comes back (e.g.
+        # no commands selected yet), so (re)connect here when needed.
+        try:
+            if self.api is None:
+                await self._async_connect_ble()
+            elif not self.api.is_connected():
+                await self.hass.async_add_executor_job(self.api.connect)
+        except Exception as err:
+            raise UpdateFailed(f"Error connecting with OBD2: {err}") from err
         if self.api is None or not self.api.is_connected():
             raise UpdateFailed("No connection to OBD2 to get supported PIDs and Commands")
         
