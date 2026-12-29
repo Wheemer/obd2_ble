@@ -66,7 +66,7 @@ class VlinkOBD2_BLE(BaseOBD2):
         """Provide BluetoothMatcher definition."""
         return [
             {
-                "local_name": "Vlink*",
+            "local_name": "*Vlink*",
                 "service_uuid": "000018f0-0000-1000-8000-00805f9b34fb",
             },
             {
@@ -78,11 +78,11 @@ class VlinkOBD2_BLE(BaseOBD2):
 
     @staticmethod
     def uuid_rx() -> str:
-        return "000018f1-0000-1000-8000-00805f9b34fb"
+        return "00002af0-0000-1000-8000-00805f9b34fb"
 
     @staticmethod
     def uuid_tx() -> str:
-        return "000018f2-0000-1000-8000-00805f9b34fb"
+        return "00002af1-0000-1000-8000-00805f9b34fb"
 
 
 AVAILABLE_OBD2_CLASSES: list[type[BaseOBD2]] = [OBD2_BLE, VlinkOBD2_BLE]
