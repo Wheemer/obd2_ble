@@ -22,6 +22,7 @@ CONF_AUTO_CONFIGURE = "auto_configure"
 CONF_CHARACTERISTIC_UUID_READ = "characteristic_uuid_read"
 CONF_CHARACTERISTIC_UUID_WRITE = "characteristic_uuid_write"
 CONF_PROTOCOL = "protocol"
+CONF_PROFILE = "profile"
 CONF_ENABLED = "enabled"
 CONF_HW_VERSION = "hw_version"
 

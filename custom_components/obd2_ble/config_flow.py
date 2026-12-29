@@ -4,60 +4,68 @@ import logging
 from typing import Any
 
 try:
-    from bluetooth_data_tools import human_readable_name # type: ignore
+    from bluetooth_data_tools import human_readable_name  # type: ignore
 except ImportError:  # pragma: no cover - fallback for missing dependency
     def human_readable_name(_manufacturer: str | None, name: str | None, address: str):
         """Fallback if bluetooth_data_tools is unavailable."""
         return name or address
 from dataclasses import dataclass
+
 import voluptuous as vol
-
-from bleak.backends.device import BLEDevice
 from bleak.backends.characteristic import BleakGATTCharacteristic
-
-from obdii import Command, commands as veh_commands
-from obdii.protocol import Protocol
-
+from bleak.backends.device import BLEDevice
 from homeassistant import config_entries
 from homeassistant.components.bluetooth import (
     BluetoothServiceInfoBleak,
     async_ble_device_from_address,
     async_discovered_service_info,
 )
+from homeassistant.components.sensor import SensorDeviceClass, SensorStateClass
 from homeassistant.const import CONF_ADDRESS
 from homeassistant.core import callback
 from homeassistant.helpers import device_registry, selector
-from homeassistant.components.sensor import SensorDeviceClass, SensorStateClass
+from obdii import Command
+from obdii import commands as veh_commands
+from obdii.protocol import Protocol
 
 from . import Obd2BleConfigEntry
 from .const import (
-    DOMAIN,
     CONF_AUTO_CONFIGURE,
+    CONF_CACHED_VALUES,
     CONF_CHARACTERISTIC_UUID_READ,
     CONF_CHARACTERISTIC_UUID_WRITE,
-    CONF_PROTOCOL,
-    DEFAULT_CHARACTERISTIC_UUID_READ,
-    DEFAULT_CHARACTERISTIC_UUID_WRITE,
-
-    CONF_CACHED_VALUES,
+    CONF_COMMAND,
+    CONF_COMMANDS,
+    CONF_DEVICE_CLASS,
     CONF_FAST_POLL,
+    CONF_ICON,
+    CONF_PROFILE,
+    CONF_PROTOCOL,
     CONF_SLOW_POLL,
+    CONF_STATE_CLASS,
+    CONF_UNIT,
     CONF_XS_POLL,
     DEFAULT_CACHED_VALUES,
+    DEFAULT_CHARACTERISTIC_UUID_READ,
+    DEFAULT_CHARACTERISTIC_UUID_WRITE,
     DEFAULT_FAST_POLL,
     DEFAULT_SLOW_POLL,
     DEFAULT_XS_POLL,
-
-    CONF_COMMANDS,
-    CONF_COMMAND,
-    CONF_ICON,
-    CONF_UNIT,
-    CONF_DEVICE_CLASS,
-    CONF_STATE_CLASS,
+    DOMAIN,
 )
+from .obdb_profiles import async_fetch_vehicles, async_import_profile
 from .obdii.transport_ble import TransportBLE
-from .obdii.transport_ble_identifiers import AVAILABLE_OBD2_CLASSES, BaseOBD2, advertisement_matches
-from .sensor import get_list_of_units, propose_icon_from_command, propose_sensor_device_class, propose_sensor_state_class
+from .obdii.transport_ble_identifiers import (
+    AVAILABLE_OBD2_CLASSES,
+    BaseOBD2,
+    advertisement_matches,
+)
+from .sensor import (
+    get_list_of_units,
+    propose_icon_from_command,
+    propose_sensor_device_class,
+    propose_sensor_state_class,
+)
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -321,6 +329,9 @@ class Obd2BleOptionsFlowHandler(config_entries.OptionsFlowWithReload):
         self._options: dict = {}
         self._selected_commands: list[Command] = []
         self._configured_commands: list[dict[str, str | None]] = []
+        self._obdb_vehicle: tuple[str, str, str] | None = None
+        self._obdb_profile: Any = None
+        self._obdb_model_years: list[int] = []
 
     async def async_step_init(
         self, user_input: dict[str, Any] | None = None
@@ -331,7 +342,7 @@ class Obd2BleOptionsFlowHandler(config_entries.OptionsFlowWithReload):
 
         return self.async_show_menu(
             step_id="init",
-            menu_options=["polling", "commands_select"],
+            menu_options=["polling", "commands_select", "obdb_profile"],
         )
 
     async def async_step_polling(
@@ -386,7 +397,7 @@ class Obd2BleOptionsFlowHandler(config_entries.OptionsFlowWithReload):
 
         _, commands = await self.config_entry.runtime_data.async_get_all_pid_commands(force_refresh=True)
         if pre_configured := self._options.get(CONF_COMMANDS):
-            commands = list(set(commands) | set([veh_commands[cmd[CONF_COMMAND]] for cmd in pre_configured]))
+            commands = list(set(commands) | {veh_commands[cmd[CONF_COMMAND]] for cmd in pre_configured})
         commands = sorted(commands, key=lambda cmd: (cmd.name, cmd.mode, cmd.pid))
 
         return self.async_show_form(
@@ -485,4 +496,61 @@ class Obd2BleOptionsFlowHandler(config_entries.OptionsFlowWithReload):
                     )),
                 }
             ),
+        )
+
+    async def async_step_obdb_profile(self, user_input: dict[str, Any] | None = None) -> config_entries.ConfigFlowResult:
+        """Select and import an optional OBDb vehicle profile."""
+        if user_input is not None:
+            repo = user_input["vehicle"]
+            if repo == "__none__":
+                self._options.pop(CONF_PROFILE, None)
+                self._options.pop("obdb_source", None)
+                self._options.pop("obdb_model_years", None)
+                return await self.async_step_commands_select()
+            selected = next((key for key, value in self._obdb_vehicles.items() if value == repo), None)
+            if selected is None:
+                return self.async_abort(reason="obdb_fetch_failed")
+            imported = await async_import_profile(selected[0], selected[1], repo)
+            if imported is None:
+                return self.async_abort(reason="obdb_fetch_failed")
+            self._obdb_profile, self._obdb_model_years = imported
+            self._obdb_vehicle = (selected[0], selected[1], repo)
+            return await self.async_step_obdb_year()
+        vehicles = await async_fetch_vehicles()
+        if not vehicles:
+            return self.async_abort(reason="obdb_fetch_failed")
+        self._obdb_vehicles = vehicles
+        choices = {"__none__": "No OBDb profile"}
+        choices.update(
+            {repo: f"{make} {model}".strip() for (make, model), repo in sorted(vehicles.items())}
+        )
+        return self.async_show_form(step_id="obdb_profile", data_schema=vol.Schema({vol.Required("vehicle"): vol.In(choices)}))
+
+    async def async_step_obdb_year(self, user_input: dict[str, Any] | None = None) -> config_entries.ConfigFlowResult:
+        """Optionally filter imported signals to one model year."""
+        if user_input is not None:
+            selected_year = user_input["model_year"]
+            if selected_year != "all":
+                if self._obdb_vehicle is None:
+                    return self.async_abort(reason="obdb_fetch_failed")
+                imported = await async_import_profile(
+                    *self._obdb_vehicle[:2],
+                    self._obdb_vehicle[2],
+                    selected_year=int(selected_year),
+                )
+                if imported is None:
+                    return self.async_abort(reason="obdb_fetch_failed")
+                self._obdb_profile = imported[0]
+            if self._obdb_profile is None or self._obdb_vehicle is None:
+                return self.async_abort(reason="obdb_fetch_failed")
+            self._options[CONF_PROFILE] = self._obdb_profile.to_dict()
+            self._options["obdb_source"] = self._obdb_vehicle[2]
+            self._options.pop("obdb_model_years", None)
+            return await self.async_step_commands_select()
+
+        years = {"all": "All model years"}
+        years.update({str(year): str(year) for year in self._obdb_model_years})
+        return self.async_show_form(
+            step_id="obdb_year",
+            data_schema=vol.Schema({vol.Required("model_year", default="all"): vol.In(years)}),
         )

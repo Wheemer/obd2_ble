@@ -68,3 +68,14 @@ Supported BLE service UUIDs:
 ## Support
 
 For issues and feature requests, please visit the [GitHub repository](https://github.com/dala318/obd2_ble/issues)
+
+## OBDb vehicle profiles
+
+The integration can optionally import manufacturer-specific signal definitions from the OBDb community database. Select **OBDb vehicle profile** in the integration options; the selected profile is downloaded from GitHub and stored in the Home Assistant config entry. Model-year filtering is applied before the profile is stored. No OBDb vehicle data is bundled in this repository.
+
+Vehicle signal definitions adapted from the [OBDb](https://github.com/OBDb), by OBDb contributors, licensed under [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/).
+
+Profile parsing and OBD/CAN profile support are provided by [elm327_obdii](https://github.com/tronikos/elm327_obdii), maintained by [tronikos](https://github.com/tronikos), under the [Apache License 2.0](https://github.com/tronikos/elm327_obdii/blob/main/LICENSE). This library code license is separate from the OBDb profile data license.
+
+Signal availability and correctness depend on the selected vehicle profile and ECU support. Review the profile and use only signals appropriate for your vehicle.
+python3 -m pytest -q -o addopts=; python3 -m compileall -q custom_components/obd2_ble; python3 -m json.tool custom_components/obd2_ble/strings.json >/dev/null; git diff --check

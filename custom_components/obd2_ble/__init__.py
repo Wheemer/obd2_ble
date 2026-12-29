@@ -5,20 +5,21 @@ https://github.com/dala318/obd2_ble
 """
 
 import logging
-from typing_extensions import Final
+from typing import Final
 
 from homeassistant.components import bluetooth
-from homeassistant.core import HomeAssistant, ServiceCall, ServiceResponse, SupportsResponse, callback
+from homeassistant.core import (
+    HomeAssistant,
+    ServiceCall,
+    ServiceResponse,
+    SupportsResponse,
+    callback,
+)
 from homeassistant.exceptions import ConfigEntryError, ServiceValidationError
 from homeassistant.helpers.config_validation import config_entry_only_config_schema
 
-from .const import (
-    DOMAIN,
-    ACTION_ATTEMPT_CONNECT,
-    PLATFORMS,
-    STARTUP_MESSAGE
-)
-from .coordinator import Obd2BleDataUpdateCoordinator, Obd2BleConfigEntry
+from .const import ACTION_ATTEMPT_CONNECT, DOMAIN, PLATFORMS, STARTUP_MESSAGE
+from .coordinator import Obd2BleConfigEntry, Obd2BleDataUpdateCoordinator
 
 _LOGGER: logging.Logger = logging.getLogger(__package__)
 
@@ -76,7 +77,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: Obd2BleConfigEntry) -> b
         try:
             connected_successfully = await coordinator.async_force_update()
             return {"connected": bool(connected_successfully)}            
-        except Exception as err:
+        except Exception as err:  # noqa: BLE001
             raise ServiceValidationError(
                 f"Communication failed while targeting the OBD2 device: {err}"
             )

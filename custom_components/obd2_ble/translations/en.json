@@ -73,7 +73,24 @@
           "device_class": "Measurement type",
           "state_class": "Measurement behavior"
         }
+      },
+      "obdb_profile": {
+        "title": "OBDb vehicle profile",
+        "description": "Select a vehicle profile from the OBDb community database, or choose No OBDb profile to remove the current profile. Profiles are downloaded and stored locally. Vehicle signal definitions are adapted from the OBDb, by OBDb contributors, under CC BY-SA 4.0.",
+        "data": {
+          "vehicle": "Vehicle profile"
+        }
+      },
+      "obdb_year": {
+        "title": "OBDb model year",
+        "description": "Optionally limit imported signals to the selected model year.",
+        "data": {
+          "model_year": "Model year"
+        }
       }
+    },
+    "abort": {
+      "obdb_fetch_failed": "Could not fetch or import profiles from OBDb. Check connectivity and try again."
     }
   }
 }

@@ -1,7 +1,7 @@
-from abc import ABC, abstractmethod
-from typing import TypedDict
-from glob import translate
 import re
+from abc import ABC, abstractmethod
+from glob import translate
+from typing import TypedDict
 
 from bleak.backends.scanner import AdvertisementData
 
@@ -119,11 +119,13 @@ def advertisement_matches(
         if manufacturer_id not in adv_data.manufacturer_data:
             return False
 
-        if manufacturer_data_start := matcher.get("manufacturer_data_start"):
-            if not adv_data.manufacturer_data[manufacturer_id].startswith(
+        if (
+            (manufacturer_data_start := matcher.get("manufacturer_data_start"))
+            and not adv_data.manufacturer_data[manufacturer_id].startswith(
                 bytes(manufacturer_data_start)
-            ):
-                return False
+            )
+        ):
+            return False
 
     return not (
         (local_name := matcher.get("local_name"))

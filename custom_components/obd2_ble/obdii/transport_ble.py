@@ -1,18 +1,17 @@
 import asyncio
 import logging
+from collections.abc import Coroutine
+from threading import Event, Lock
+from time import monotonic
+from typing import Any, Self
 
 from bleak import BleakClient
 from bleak.backends.characteristic import BleakGATTCharacteristic
 from bleak.backends.device import BLEDevice
 from bleak.backends.service import BleakGATTServiceCollection
-from bleak_retry_connector import establish_connection, BleakClientWithServiceCache
-
-from threading import Lock, Event
-from time import monotonic
-from typing import Optional, Dict, Any, Coroutine
-
-from obdii.transports.transport_base import TransportBase
+from bleak_retry_connector import BleakClientWithServiceCache, establish_connection
 from obdii.basetypes import MISSING
+from obdii.transports.transport_base import TransportBase
 
 _LOGGER: logging.Logger = logging.getLogger(__package__)
 BLE_WRITE_CHUNK_SIZE = 17
@@ -25,7 +24,7 @@ class TransportBLE(TransportBase):
         uuid_write: str = MISSING,
         uuid_read: str = MISSING,
         timeout: float = 8.0,
-        loop: Optional[asyncio.AbstractEventLoop] = None,
+        loop: asyncio.AbstractEventLoop | None = None,
         **kwargs,
     ) -> None:
         if ble_device is MISSING or uuid_write is MISSING or uuid_read is MISSING:
@@ -34,7 +33,7 @@ class TransportBLE(TransportBase):
                 ble_device, uuid_write, uuid_read
             )
 
-        self.config: Dict[str, Any] = {
+        self.config: dict[str, Any] = {
             "uuid_write": uuid_write,
             "uuid_read": uuid_read,
             "timeout": timeout,
@@ -42,7 +41,7 @@ class TransportBLE(TransportBase):
         }
 
         self._ble_device = ble_device
-        self._ble_conn: Optional[BleakClient] = None
+        self._ble_conn: BleakClient | None = None
         self._read_char: BleakGATTCharacteristic | None = None
         self._write_char: BleakGATTCharacteristic | None = None
         self._buffer = bytearray()
@@ -150,7 +149,7 @@ class TransportBLE(TransportBase):
                     ),
                     timeout=self.config["timeout"],
                 )
-            except Exception as err:
+            except Exception as err:  # noqa: BLE001
                 last_error = err
                 _LOGGER.info(
                     "BLE connect attempt %s/%s to %s (%s) failed after %.0fms: %r",
@@ -217,7 +216,7 @@ class TransportBLE(TransportBase):
             raise RuntimeError("BLE connection is not established.")
         return self._ble_conn.services
 
-    def connect(self, loop: Optional[asyncio.AbstractEventLoop] = None, **kwargs) -> None:
+    def connect(self, loop: asyncio.AbstractEventLoop | None = None, **kwargs) -> None:
         self.config.update(kwargs)
 
         if loop is not None:
@@ -233,8 +232,8 @@ class TransportBLE(TransportBase):
         if self.is_connected():
             try:
                 self._run_coro(self.async_close())
-            except Exception:
-                pass # Already disconnecting or loop is dead
+            except Exception as err:  # noqa: BLE001
+                _LOGGER.debug("BLE close during shutdown was already in progress: %s", err)
 
     def is_connected(self) -> bool:
         if self._ble_conn is None:
@@ -277,14 +276,14 @@ class TransportBLE(TransportBase):
 
         return snapshot
     
-    def __enter__(self) -> "TransportBLE":
+    def __enter__(self) -> Self:
         self.connect()
         return self
 
     def __exit__(self, exc_type, exc_val, exc_tb) -> None:
         self.close()
 
-    async def __aenter__(self) -> "TransportBLE":
+    async def __aenter__(self) -> Self:
         await self.async_connect()
         return self
     

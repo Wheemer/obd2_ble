@@ -1,14 +1,15 @@
 """Coordinator for OBD2 BLE."""
 
-from datetime import timedelta
 import logging
+from datetime import timedelta
 from typing import Any
 
 from bleak.backends.device import BLEDevice
-
-from obdii import Command, Connection, Protocol, Response, at_commands, commands as veh_commands, __version__ as obdii_version
-from obdii.basetypes import MISSING
-
+from elm327_obdii import ProfileConfig
+from elm327_obdii._core.can_context import CanContext, context_for_custom_pid
+from elm327_obdii._core.elm327_parsing import extract_clean_payload
+from elm327_obdii._core.fmt_evaluator import evaluate_fmt
+from elm327_obdii.polling import _apply_can_context
 from homeassistant.components import bluetooth
 from homeassistant.components.bluetooth.api import async_address_present
 from homeassistant.components.bluetooth.const import DOMAIN as BLUETOOTH_DOMAIN
@@ -17,25 +18,30 @@ from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import ConditionError
 from homeassistant.helpers.device_registry import CONNECTION_BLUETOOTH, DeviceInfo
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
+from obdii import Command, Connection, Context, Protocol, Response, at_commands
+from obdii import __version__ as obdii_version
+from obdii import commands as veh_commands
+from obdii.basetypes import MISSING
 
 from .const import (
     CONF_CACHED_VALUES,
-    CONF_FAST_POLL,
-    CONF_HW_VERSION,
-    CONF_SLOW_POLL,
-    CONF_XS_POLL,
     CONF_CHARACTERISTIC_UUID_READ,
     CONF_CHARACTERISTIC_UUID_WRITE,
+    CONF_FAST_POLL,
+    CONF_HW_VERSION,
     CONF_PROTOCOL,
-    DOMAIN,
-    DEFAULT_FAST_POLL,
-    DEFAULT_SLOW_POLL,
-    DEFAULT_XS_POLL,
+    CONF_SLOW_POLL,
+    CONF_XS_POLL,
     DEFAULT_CACHED_VALUES,
     DEFAULT_CHARACTERISTIC_UUID_READ,
     DEFAULT_CHARACTERISTIC_UUID_WRITE,
+    DEFAULT_FAST_POLL,
+    DEFAULT_SLOW_POLL,
+    DEFAULT_XS_POLL,
+    DOMAIN,
 )
 from .obdii.transport_ble import TransportBLE
+
 try:
     from .debug import FAKE_COMMANDS
 except ImportError:
@@ -70,6 +76,7 @@ class Obd2BleDataUpdateCoordinator(DataUpdateCoordinator[dict[str, Response]]):
 
         self.transport: TransportBLE | None = None 
         self.api: Connection | None = None
+        self.profile = ProfileConfig.from_dict(entry.options.get("profile", {})) if entry.options.get("profile") else ProfileConfig()
         self.active_commands: set[Command] = set()
 
         if not entry or not entry.unique_id:
@@ -142,7 +149,7 @@ class Obd2BleDataUpdateCoordinator(DataUpdateCoordinator[dict[str, Response]]):
             if self.api is not None and self.api.is_connected():
                 await self.hass.async_add_executor_job(self.api.close)
                 _LOGGER.debug("Car seems off, BLE connection closed until next poll")
-        except Exception as err:
+        except Exception as err:  # noqa: BLE001
             _LOGGER.debug("Error while closing BLE connection: %s", err)
 
     async def async_shutdown(self) -> None:
@@ -152,10 +159,56 @@ class Obd2BleDataUpdateCoordinator(DataUpdateCoordinator[dict[str, Response]]):
         try:
             if self.api is not None and self.api.is_connected():
                 await self.hass.async_add_executor_job(self.api.close)
-        except Exception as err:
+        except Exception as err:  # noqa: BLE001
             _LOGGER.warning(f"Error occurred while closing API connection: {err}")
         else:
             _LOGGER.debug("API connection closed successfully")
+
+    def _query_profile_pid(self, pid: Any) -> Response | None:
+        """Query and decode one OBDb signal over the existing ELM session."""
+        if self.api is None or self.transport is None:
+            raise ConnectionError("OBD2 connection is not initialized")
+
+        context = context_for_custom_pid(pid)
+        default_context = CanContext()
+        _apply_can_context(
+            self.transport,
+            context,
+            self.api,
+            previous_context=default_context,
+        )
+        try:
+            command = Command(
+                mode=int(pid.mode, 16),
+                pid=pid.query,
+                expected_bytes=pid.expected_bytes,
+                units=pid.unit,
+            )
+            command.name = f"OBDB_{pid.id}"
+            response = self.api.query(command)
+            payload = extract_clean_payload(
+                response.raw,
+                pid.mode,
+                query=pid.query,
+                can_filter=pid.can_filter,
+            )
+            if not payload:
+                return None
+            value = evaluate_fmt(payload, pid.fmt)
+            if value is None:
+                return None
+            return Response(
+                context=Context(command, self.api.protocol),
+                raw=response.raw,
+                value=value,
+            )
+        finally:
+            _apply_can_context(
+                self.transport,
+                default_context,
+                self.api,
+                previous_context=context,
+            )
 
     async def _async_update_data(self) -> dict[str, Response]:
         """Update data via library."""
@@ -180,9 +233,8 @@ class Obd2BleDataUpdateCoordinator(DataUpdateCoordinator[dict[str, Response]]):
             return {}
         
         self.out_of_range = False
-        if self.api is None:
-            if not await self._async_connect_ble():
-                return {}
+        if self.api is None and not await self._async_connect_ble():
+            return {}
 
         assert self.api is not None, "API should be initialized at this point"
         _LOGGER.debug("Device is available, check if connected")
@@ -199,26 +251,36 @@ class Obd2BleDataUpdateCoordinator(DataUpdateCoordinator[dict[str, Response]]):
                 await self.hass.async_add_executor_job(self.api.connect)
                 if not self.api.is_connected():
                     raise UpdateFailed("No connection to OBD2 after connect attempt")
-            except Exception as err:
+            except Exception as err:  # noqa: BLE001
                 raise UpdateFailed(f"Error connecting with OBD2: {err}")
 
         _LOGGER.debug("Device is connected, proceed to query data")
         try:
             self._last_fetch_successful = False
             new_data: dict[str, Response] = {}
+            profile_pids = {
+                f"OBDB_{pid.id}": pid for pid in self.profile.custom_pids
+            }
             for command in self.active_commands:
                 if command is None:
                     _LOGGER.warning("Skipping invalid command: %s", command)
                     continue
                 try:
                     _LOGGER.debug("Querying OBD2 for command %s", command)
-                    response: Response = await self.hass.async_add_executor_job(self.api.query, command)
+                    if profile_pid := profile_pids.get(command.name):
+                        response = await self.hass.async_add_executor_job(
+                            self._query_profile_pid, profile_pid
+                        )
+                    else:
+                        response = await self.hass.async_add_executor_job(
+                            self.api.query, command
+                        )
                     _LOGGER.debug("Received response for command %s: %s", command, response)
                     if response is not None and response.value is not None:
                         new_data[str(command)] = response
                     else:
                         _LOGGER.warning("Received empty response for command %s", command)
-                except Exception as err:
+                except Exception as err:  # noqa: BLE001
                     _LOGGER.error(f"Error occurred while querying command {command}: {err}")
             if len(new_data) == 0:
                 self.update_interval = timedelta(seconds=self.config_entry.options.get(CONF_SLOW_POLL, DEFAULT_SLOW_POLL))
@@ -270,7 +332,7 @@ class Obd2BleDataUpdateCoordinator(DataUpdateCoordinator[dict[str, Response]]):
                             self._supported_cmds.append(veh_commands[1][pid])
                         except KeyError:
                             _LOGGER.warning(f"PID {pid} is supported but no command found in library")
-            except Exception:
+            except Exception:  # noqa: BLE001
                 _LOGGER.warning(f"Failed to query supported PIDs for command {veh_commands[1][cmd]}")
 
         _LOGGER.info(f"Supported PIDs: {self._supported_pids}")
@@ -300,6 +362,6 @@ class Obd2BleDataUpdateCoordinator(DataUpdateCoordinator[dict[str, Response]]):
             if self.car_connected():
                 _LOGGER.info("Successfully connected to the car during forced update")
                 return True
-        except Exception as err:
+        except Exception as err:  # noqa: BLE001
             _LOGGER.error(f"Error during forced update: {err}")
         return False

@@ -1,11 +1,11 @@
 """Sensor platform for OBD2 BLE."""
 
 import logging
+
 # from typing import Any
 from collections.abc import Iterable
 
-from obdii import Command, Response, commands as veh_commands
-
+from elm327_obdii import ProfileConfig
 from homeassistant.components.sensor import (
     SensorDeviceClass,
     SensorEntity,
@@ -14,15 +14,18 @@ from homeassistant.components.sensor import (
 )
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import entity_registry
+from obdii import Command, Response
+from obdii import commands as veh_commands
 
 from . import Obd2BleConfigEntry
 from .const import (
     CONF_COMMANDS,
-    CONF_ICON,
-    CONF_UNIT,
     CONF_DEVICE_CLASS,
+    CONF_ICON,
+    CONF_PROFILE,
     CONF_STATE_CLASS,
-    ICON_KEYWORDS
+    CONF_UNIT,
+    ICON_KEYWORDS,
 )
 from .coordinator import Obd2BleDataUpdateCoordinator
 from .entity import ObdBleEntity
@@ -130,6 +133,28 @@ async def async_setup_entry(
                 state_class=command_config.get(CONF_STATE_CLASS) or None,
             ))
 
+    profile_data = entry.options.get(CONF_PROFILE)
+    profile = ProfileConfig.from_dict(profile_data) if profile_data else ProfileConfig()
+    for pid in profile.custom_pids:
+        command = Command(
+            mode=int(pid.mode, 16),
+            pid=pid.query,
+            expected_bytes=pid.expected_bytes,
+            units=pid.unit,
+        )
+        command.name = f"OBDB_{pid.id}"
+        active_command_names.add(command.name)
+        sensor_commands.append(
+            Obd2BleSensorEntityConfig(
+                command=command,
+                name=pid.name,
+                icon="mdi:car-cog",
+                unit=pid.unit,
+                device_class=pid.device_class,
+                state_class=pid.state_class,
+            )
+        )
+
     ent_reg = entity_registry.async_get(hass)
     existing_registry_entries = entity_registry.async_entries_for_config_entry(ent_reg, entry.entry_id)
     _LOGGER.debug("Existing registry entries for this config entry: %s", existing_registry_entries)
@@ -175,12 +200,12 @@ class ObdBleSensor(ObdBleEntity, SensorEntity):
         try:
             data: Response | None = self.coordinator.data.get(str(self._command))
             _LOGGER.debug("Updating sensor %s with data: %s", str(self._command), data)
-        except Exception as ex:
-            _LOGGER.error(f"Error updating sensor {str(self._command)}: {ex}")
+        except Exception as ex:  # noqa: BLE001
+            _LOGGER.error(f"Error updating sensor {self._command!s}: {ex}")
             self._attr_available = False
         else:
             if data is None:
-                _LOGGER.warning(f"No data available for sensor {str(self._command)}")
+                _LOGGER.warning(f"No data available for sensor {self._command!s}")
                 self._attr_available = False
             elif isinstance(data, Response):
                 self._attr_available = True
