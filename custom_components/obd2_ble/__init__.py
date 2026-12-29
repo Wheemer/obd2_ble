@@ -5,20 +5,21 @@ https://github.com/dala318/obd2_ble
 """
 
 import logging
-from typing_extensions import Final
+from typing import Final
 
 from homeassistant.components import bluetooth
-from homeassistant.core import HomeAssistant, ServiceCall, ServiceResponse, SupportsResponse, callback
+from homeassistant.core import (
+    HomeAssistant,
+    ServiceCall,
+    ServiceResponse,
+    SupportsResponse,
+    callback,
+)
 from homeassistant.exceptions import ConfigEntryError, ServiceValidationError
 from homeassistant.helpers.config_validation import config_entry_only_config_schema
 
-from .const import (
-    DOMAIN,
-    ACTION_ATTEMPT_CONNECT,
-    PLATFORMS,
-    STARTUP_MESSAGE
-)
-from .coordinator import Obd2BleDataUpdateCoordinator, Obd2BleConfigEntry
+from .const import ACTION_ATTEMPT_CONNECT, DOMAIN, PLATFORMS, STARTUP_MESSAGE
+from .coordinator import Obd2BleConfigEntry, Obd2BleDataUpdateCoordinator
 
 _LOGGER: logging.Logger = logging.getLogger(__package__)
 
@@ -37,9 +38,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: Obd2BleConfigEntry) -> b
             translation_key="missing_unique_id",
         )
 
-    coordinator = Obd2BleDataUpdateCoordinator(
-        hass, entry=entry
-    )
+    coordinator = Obd2BleDataUpdateCoordinator(hass, entry=entry)
 
     # await coordinator.async_config_entry_first_refresh()
     entry.runtime_data = coordinator
@@ -72,11 +71,11 @@ async def async_setup_entry(hass: HomeAssistant, entry: Obd2BleConfigEntry) -> b
     async def handle_attempt_to_connect(call: ServiceCall) -> ServiceResponse:
         """Attempt a connection to the vehicle and return a boolean status."""
         _LOGGER.info("Firing action 'attempt_to_connect' via user trigger")
-        
+
         try:
             connected_successfully = await coordinator.async_force_update()
-            return {"connected": bool(connected_successfully)}            
-        except Exception as err:
+            return {"connected": bool(connected_successfully)}
+        except Exception as err:  # noqa: BLE001
             raise ServiceValidationError(
                 f"Communication failed while targeting the OBD2 device: {err}"
             )
@@ -85,16 +84,14 @@ async def async_setup_entry(hass: HomeAssistant, entry: Obd2BleConfigEntry) -> b
         domain=DOMAIN,
         service=ACTION_ATTEMPT_CONNECT,
         service_func=handle_attempt_to_connect,
-        supports_response=SupportsResponse.ONLY, 
+        supports_response=SupportsResponse.ONLY,
     )
     return True
 
 
 async def async_unload_entry(hass: HomeAssistant, entry: Obd2BleConfigEntry) -> bool:
     """Unload a config entry."""
-    unloaded: Final = await hass.config_entries.async_unload_platforms(
-        entry, PLATFORMS
-    )
+    unloaded: Final = await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
     _LOGGER.debug("Unloaded config entry: %s, ok? %s!", entry.unique_id, unloaded)
     if unloaded and getattr(entry, "runtime_data", None) is not None:
         await entry.runtime_data.async_shutdown()

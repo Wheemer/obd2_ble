@@ -4,60 +4,69 @@ import logging
 from typing import Any
 
 try:
-    from bluetooth_data_tools import human_readable_name # type: ignore
+    from bluetooth_data_tools import human_readable_name  # type: ignore
 except ImportError:  # pragma: no cover - fallback for missing dependency
+
     def human_readable_name(_manufacturer: str | None, name: str | None, address: str):
         """Fallback if bluetooth_data_tools is unavailable."""
         return name or address
+
+
 from dataclasses import dataclass
+
 import voluptuous as vol
-
-from bleak.backends.device import BLEDevice
 from bleak.backends.characteristic import BleakGATTCharacteristic
-
-from obdii import Command, commands as veh_commands
-from obdii.protocol import Protocol
-
+from bleak.backends.device import BLEDevice
 from homeassistant import config_entries
 from homeassistant.components.bluetooth import (
     BluetoothServiceInfoBleak,
     async_ble_device_from_address,
     async_discovered_service_info,
 )
+from homeassistant.components.sensor import SensorDeviceClass, SensorStateClass
 from homeassistant.const import CONF_ADDRESS
 from homeassistant.core import callback
 from homeassistant.helpers import device_registry, selector
-from homeassistant.components.sensor import SensorDeviceClass, SensorStateClass
+from obdii import Command
+from obdii import commands as veh_commands
+from obdii.protocol import Protocol
 
 from . import Obd2BleConfigEntry
 from .const import (
-    DOMAIN,
     CONF_AUTO_CONFIGURE,
+    CONF_CACHED_VALUES,
     CONF_CHARACTERISTIC_UUID_READ,
     CONF_CHARACTERISTIC_UUID_WRITE,
-    CONF_PROTOCOL,
-    DEFAULT_CHARACTERISTIC_UUID_READ,
-    DEFAULT_CHARACTERISTIC_UUID_WRITE,
-
-    CONF_CACHED_VALUES,
+    CONF_COMMAND,
+    CONF_COMMANDS,
+    CONF_DEVICE_CLASS,
     CONF_FAST_POLL,
+    CONF_ICON,
+    CONF_PROTOCOL,
     CONF_SLOW_POLL,
+    CONF_STATE_CLASS,
+    CONF_UNIT,
     CONF_XS_POLL,
     DEFAULT_CACHED_VALUES,
+    DEFAULT_CHARACTERISTIC_UUID_READ,
+    DEFAULT_CHARACTERISTIC_UUID_WRITE,
     DEFAULT_FAST_POLL,
     DEFAULT_SLOW_POLL,
     DEFAULT_XS_POLL,
-
-    CONF_COMMANDS,
-    CONF_COMMAND,
-    CONF_ICON,
-    CONF_UNIT,
-    CONF_DEVICE_CLASS,
-    CONF_STATE_CLASS,
+    DOMAIN,
 )
 from .obdii.transport_ble import TransportBLE
-from .obdii.transport_ble_identifiers import AVAILABLE_OBD2_CLASSES, BaseOBD2, advertisement_matches
-from .sensor import get_list_of_units, propose_icon_from_command, propose_sensor_device_class, propose_sensor_state_class
+from .obdii.transport_ble_identifiers import (
+    AVAILABLE_OBD2_CLASSES,
+    BaseOBD2,
+    advertisement_matches,
+)
+from .sensor import (
+    get_list_of_units,
+    propose_icon_from_command,
+    propose_sensor_device_class,
+    propose_sensor_state_class,
+)
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -142,7 +151,9 @@ class ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         }
         return await self.async_step_user()
 
-    async def async_step_user(self, user_input: dict | None = None) -> config_entries.ConfigFlowResult:
+    async def async_step_user(
+        self, user_input: dict | None = None
+    ) -> config_entries.ConfigFlowResult:
         """Handle the user step to pick discovered device."""
         errors: dict[str, str] = {}
 
@@ -154,17 +165,28 @@ class ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             self._abort_if_unique_id_configured()
 
             if user_input.get(CONF_AUTO_CONFIGURE, True):
-                if obdii_dev := await self._async_device_supported(self._discovery_info):
-                    _LOGGER.debug("Auto-configuring device %s using class %s", self._discovery_info.name, obdii_dev.__name__)
+                if obdii_dev := await self._async_device_supported(
+                    self._discovery_info
+                ):
+                    _LOGGER.debug(
+                        "Auto-configuring device %s using class %s",
+                        self._discovery_info.name,
+                        obdii_dev.__name__,
+                    )
                     self._characteristic_uuid_read = obdii_dev.uuid_rx()
                     self._characteristic_uuid_write = obdii_dev.uuid_tx()
                 else:
-                    _LOGGER.warning("Device %s does not match any known OBD2 classes, auto-configuration may fail", self._discovery_info.name)
+                    _LOGGER.warning(
+                        "Device %s does not match any known OBD2 classes, auto-configuration may fail",
+                        self._discovery_info.name,
+                    )
 
             ble_device: BLEDevice | None = async_ble_device_from_address(
                 self.hass, self._discovery_info.address, True
             )
-            assert ble_device is not None, "Device disappeared after selection - this should not happen"
+            assert ble_device is not None, (
+                "Device disappeared after selection - this should not happen"
+            )
             self._transport = TransportBLE(
                 ble_device=ble_device,
                 uuid_write=self._characteristic_uuid_write,
@@ -199,9 +221,7 @@ class ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                         for service_info in self._discovered_devices.values()
                     }
                 ),
-                vol.Required(
-                    CONF_AUTO_CONFIGURE, default=True
-                ): bool,
+                vol.Required(CONF_AUTO_CONFIGURE, default=True): bool,
             }
         )
         return self.async_show_form(
@@ -236,9 +256,11 @@ class ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                     },
                 )
 
-            assert self._discovery_info is not None, "Discovery info should have been set by now"
+            assert self._discovery_info is not None, (
+                "Discovery info should have been set by now"
+            )
             return self.async_create_entry(
-                title= self._discovery_info.name,
+                title=self._discovery_info.name,
                 data={
                     CONF_ADDRESS: self._discovery_info.address,
                     CONF_CHARACTERISTIC_UUID_READ: self._characteristic_uuid_read,
@@ -247,7 +269,9 @@ class ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                 },
             )
 
-        assert self._transport is not None and self._transport.is_connected(), "Transport should have been initialized and connected by now"
+        assert self._transport is not None and self._transport.is_connected(), (
+            "Transport should have been initialized and connected by now"
+        )
         characteristics: list[BleakGATTCharacteristic] = []
         for service in self._transport.get_service_collection():
             characteristics.extend(service.characteristics)
@@ -258,51 +282,76 @@ class ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             step_id="connection",
             data_schema=vol.Schema(
                 {
-                    vol.Required(CONF_CHARACTERISTIC_UUID_READ, default=self._characteristic_uuid_read): selector.SelectSelector(
+                    vol.Required(
+                        CONF_CHARACTERISTIC_UUID_READ,
+                        default=self._characteristic_uuid_read,
+                    ): selector.SelectSelector(
                         selector.SelectSelectorConfig(
                             options=[
                                 {
                                     "value": characteristic.uuid,
-                                    "label": f"{characteristic.description} {characteristic.uuid.split('-')[0]}"
-                                } for characteristic in characteristics],
+                                    "label": f"{characteristic.description} {characteristic.uuid.split('-')[0]}",
+                                }
+                                for characteristic in characteristics
+                            ],
                             mode=selector.SelectSelectorMode.DROPDOWN,
                             translation_key="ble_read_characteristics",
                         )
                     ),
-                    vol.Required(CONF_CHARACTERISTIC_UUID_WRITE, default=self._characteristic_uuid_write): selector.SelectSelector(
+                    vol.Required(
+                        CONF_CHARACTERISTIC_UUID_WRITE,
+                        default=self._characteristic_uuid_write,
+                    ): selector.SelectSelector(
                         selector.SelectSelectorConfig(
                             options=[
                                 {
                                     "value": characteristic.uuid,
-                                    "label": f"{characteristic.description} {characteristic.uuid.split('-')[0]}"
-                                } for characteristic in characteristics],
+                                    "label": f"{characteristic.description} {characteristic.uuid.split('-')[0]}",
+                                }
+                                for characteristic in characteristics
+                            ],
                             mode=selector.SelectSelectorMode.DROPDOWN,
                             translation_key="ble_write_characteristics",
                         )
                     ),
-                    vol.Required(CONF_PROTOCOL, default=str(self._protocol)): selector.SelectSelector(
+                    vol.Required(
+                        CONF_PROTOCOL, default=str(self._protocol)
+                    ): selector.SelectSelector(
                         selector.SelectSelectorConfig(
                             options=[
                                 {
                                     "value": str(protocol.value),
-                                    "label": f"{protocol.name} ({protocol.value})"
-                                } for protocol in Protocol if protocol != Protocol.UNKNOWN],
+                                    "label": f"{protocol.name} ({protocol.value})",
+                                }
+                                for protocol in Protocol
+                                if protocol != Protocol.UNKNOWN
+                            ],
                             mode=selector.SelectSelectorMode.DROPDOWN,
                             translation_key="obdii_protocol",
                         ),
                     ),
                 }
-            )
+            ),
         )
 
-    async def async_step_reconfigure(self, user_input: dict | None = None) -> config_entries.ConfigFlowResult:
+    async def async_step_reconfigure(
+        self, user_input: dict | None = None
+    ) -> config_entries.ConfigFlowResult:
         self._transport = self._get_reconfigure_entry().runtime_data.transport
-        assert self._transport is not None, "Transport should have been initialized by now"
+        assert self._transport is not None, (
+            "Transport should have been initialized by now"
+        )
         if not self._transport.is_connected():
             await self._transport.async_connect()
-        self._characteristic_uuid_read = self._get_reconfigure_entry().data.get(CONF_CHARACTERISTIC_UUID_READ, DEFAULT_CHARACTERISTIC_UUID_READ)
-        self._characteristic_uuid_write = self._get_reconfigure_entry().data.get(CONF_CHARACTERISTIC_UUID_WRITE, DEFAULT_CHARACTERISTIC_UUID_WRITE)
-        self._protocol = self._get_reconfigure_entry().data.get(CONF_PROTOCOL, Protocol.AUTO.value)
+        self._characteristic_uuid_read = self._get_reconfigure_entry().data.get(
+            CONF_CHARACTERISTIC_UUID_READ, DEFAULT_CHARACTERISTIC_UUID_READ
+        )
+        self._characteristic_uuid_write = self._get_reconfigure_entry().data.get(
+            CONF_CHARACTERISTIC_UUID_WRITE, DEFAULT_CHARACTERISTIC_UUID_WRITE
+        )
+        self._protocol = self._get_reconfigure_entry().data.get(
+            CONF_PROTOCOL, Protocol.AUTO.value
+        )
         return await self.async_step_connection(user_input)
 
     @callback
@@ -312,6 +361,7 @@ class ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             _LOGGER.debug("Config flow cancelled/removed. Forcing BLE disconnect.")
             self._transport.close()
         super().async_remove()
+
 
 class Obd2BleOptionsFlowHandler(config_entries.OptionsFlowWithReload):
     """Config flow options handler for obd2_ble."""
@@ -351,16 +401,22 @@ class Obd2BleOptionsFlowHandler(config_entries.OptionsFlowWithReload):
             data_schema=vol.Schema(
                 {
                     vol.Required(
-                        CONF_CACHED_VALUES, default=self._options.get(CONF_CACHED_VALUES, DEFAULT_CACHED_VALUES)
+                        CONF_CACHED_VALUES,
+                        default=self._options.get(
+                            CONF_CACHED_VALUES, DEFAULT_CACHED_VALUES
+                        ),
                     ): bool,
                     vol.Required(
-                        CONF_FAST_POLL, default=self._options.get(CONF_FAST_POLL, DEFAULT_FAST_POLL)
+                        CONF_FAST_POLL,
+                        default=self._options.get(CONF_FAST_POLL, DEFAULT_FAST_POLL),
                     ): int,
                     vol.Required(
-                        CONF_SLOW_POLL, default=self._options.get(CONF_SLOW_POLL, DEFAULT_SLOW_POLL)
+                        CONF_SLOW_POLL,
+                        default=self._options.get(CONF_SLOW_POLL, DEFAULT_SLOW_POLL),
                     ): int,
                     vol.Required(
-                        CONF_XS_POLL, default=self._options.get(CONF_XS_POLL, DEFAULT_XS_POLL)
+                        CONF_XS_POLL,
+                        default=self._options.get(CONF_XS_POLL, DEFAULT_XS_POLL),
                     ): int,
                 }
             ),
@@ -380,26 +436,41 @@ class Obd2BleOptionsFlowHandler(config_entries.OptionsFlowWithReload):
                 )
 
             # Save the list of target objects we want to configure sequentially
-            self._selected_commands = [veh_commands[cmd] for cmd in user_input[CONF_COMMANDS]]
-            self._configured_commands = [] # Reset our configuration queue storage
+            self._selected_commands = [
+                veh_commands[cmd] for cmd in user_input[CONF_COMMANDS]
+            ]
+            self._configured_commands = []  # Reset our configuration queue storage
             return await self.async_step_commands_config()
 
-        _, commands = await self.config_entry.runtime_data.async_get_all_pid_commands(force_refresh=True)
+        _, commands = await self.config_entry.runtime_data.async_get_all_pid_commands(
+            force_refresh=True
+        )
         if pre_configured := self._options.get(CONF_COMMANDS):
-            commands = list(set(commands) | set([veh_commands[cmd[CONF_COMMAND]] for cmd in pre_configured]))
+            commands = list(
+                set(commands)
+                | {veh_commands[cmd[CONF_COMMAND]] for cmd in pre_configured}
+            )
         commands = sorted(commands, key=lambda cmd: (cmd.name, cmd.mode, cmd.pid))
 
         return self.async_show_form(
             step_id="commands_select",
             data_schema=vol.Schema(
                 {
-                    vol.Required(CONF_COMMANDS, default=[cmd[CONF_COMMAND] for cmd in self._options.get(CONF_COMMANDS, [])]): selector.SelectSelector(
+                    vol.Required(
+                        CONF_COMMANDS,
+                        default=[
+                            cmd[CONF_COMMAND]
+                            for cmd in self._options.get(CONF_COMMANDS, [])
+                        ],
+                    ): selector.SelectSelector(
                         selector.SelectSelectorConfig(
                             options=[
                                 {
                                     "value": command.name,
-                                    "label": f"{command.name} ({command.mode} {command.pid})"
-                                } for command in commands],
+                                    "label": f"{command.name} ({command.mode} {command.pid})",
+                                }
+                                for command in commands
+                            ],
                             mode=selector.SelectSelectorMode.DROPDOWN,
                             translation_key="commands",
                             multiple=True,
@@ -429,60 +500,84 @@ class Obd2BleOptionsFlowHandler(config_entries.OptionsFlowWithReload):
                 return self.async_create_entry(
                     title=self.config_entry.data.get(CONF_ADDRESS),
                     data=self._options,
-            )
+                )
 
-        assert len(self._selected_commands) != 0, "Should not have gotten to here if no commands are selected"
+        assert len(self._selected_commands) != 0, (
+            "Should not have gotten to here if no commands are selected"
+        )
         self._command = self._selected_commands.pop(0)
-        previous_config = next((cmd_config for cmd_config in self._options.get(CONF_COMMANDS, []) if cmd_config[CONF_COMMAND] == self._command.name), None)
+        previous_config = next(
+            (
+                cmd_config
+                for cmd_config in self._options.get(CONF_COMMANDS, [])
+                if cmd_config[CONF_COMMAND] == self._command.name
+            ),
+            None,
+        )
 
         return self.async_show_form(
             step_id="commands_config",
             description_placeholders={
-                "command_name": " ".join(self._command.name.replace("_", " ").split()).capitalize()
+                "command_name": " ".join(
+                    self._command.name.replace("_", " ").split()
+                ).capitalize()
             },
             data_schema=vol.Schema(
                 {
                     vol.Optional(
                         CONF_ICON,
-                        default=previous_config.get(CONF_ICON) if previous_config
-                                else propose_icon_from_command(self._command),
+                        default=previous_config.get(CONF_ICON)
+                        if previous_config
+                        else propose_icon_from_command(self._command),
                     ): selector.IconSelector(),
                     vol.Optional(
                         CONF_UNIT,
-                        default=previous_config.get(CONF_UNIT) if previous_config 
-                                else get_list_of_units(self._command)[0] if get_list_of_units(self._command)
-                                else None,
+                        default=previous_config.get(CONF_UNIT)
+                        if previous_config
+                        else get_list_of_units(self._command)[0]
+                        if get_list_of_units(self._command)
+                        else None,
                     ): vol.Any(None, selector.TextSelector()),
                     vol.Optional(
                         CONF_DEVICE_CLASS,
-                        default=previous_config.get(CONF_DEVICE_CLASS) if previous_config
-                                else propose_sensor_device_class(self._command)
-                                or None,
-                    ): vol.Any(None, selector.SelectSelector(
-                        selector.SelectSelectorConfig(
-                            options=[
-                                {
-                                    "value": dev_cls.value,
-                                    "label": f"{dev_cls.name.replace('_', ' ').title()}"
-                                } for dev_cls in SensorDeviceClass],
-                            mode=selector.SelectSelectorMode.DROPDOWN,
+                        default=previous_config.get(CONF_DEVICE_CLASS)
+                        if previous_config
+                        else propose_sensor_device_class(self._command) or None,
+                    ): vol.Any(
+                        None,
+                        selector.SelectSelector(
+                            selector.SelectSelectorConfig(
+                                options=[
+                                    {
+                                        "value": dev_cls.value,
+                                        "label": f"{dev_cls.name.replace('_', ' ').title()}",
+                                    }
+                                    for dev_cls in SensorDeviceClass
+                                ],
+                                mode=selector.SelectSelectorMode.DROPDOWN,
+                            ),
                         ),
-                    )),
+                    ),
                     vol.Optional(
                         CONF_STATE_CLASS,
-                        default=previous_config.get(CONF_STATE_CLASS) if previous_config
-                                else propose_sensor_state_class(self._command)
-                                or None,
-                    ): vol.Any(None, selector.SelectSelector(
-                        selector.SelectSelectorConfig(
-                            options=[
-                                {
-                                    "value": state_cls.value,
-                                    "label": f"{state_cls.name.replace('_', ' ').title()}"
-                                } for state_cls in SensorStateClass],
-                            mode=selector.SelectSelectorMode.DROPDOWN,
+                        default=previous_config.get(CONF_STATE_CLASS)
+                        if previous_config
+                        else propose_sensor_state_class(self._command) or None,
+                    ): vol.Any(
+                        None,
+                        selector.SelectSelector(
+                            selector.SelectSelectorConfig(
+                                options=[
+                                    {
+                                        "value": state_cls.value,
+                                        "label": f"{state_cls.name.replace('_', ' ').title()}",
+                                    }
+                                    for state_cls in SensorStateClass
+                                ],
+                                mode=selector.SelectSelectorMode.DROPDOWN,
+                            ),
                         ),
-                    )),
+                    ),
                 }
             ),
         )
