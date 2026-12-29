@@ -16,6 +16,7 @@ from homeassistant.components.binary_sensor import (
 from homeassistant.const import CONF_ADDRESS, EntityCategory
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
+from obdii import Command, commands as veh_commands
 # from homeassistant.helpers import entity_registry
 
 from . import Obd2BleConfigEntry
@@ -34,15 +35,16 @@ from .coordinator import Obd2BleDataUpdateCoordinator
 _LOGGER = logging.getLogger(__name__)
 
 
-# class Obd2BleBinarySensorEntityConfig:
-#     def __init__(self, command: Command, name: str|None=None, icon: str|None=None, unit: str|None=None, **kwargs) -> None:
-#         self.command = command
-#         self.description = BinarySensorEntityDescription(
-#             key=command.name,
-#             name=name or " ".join(command.name.replace("_", " ").split()).capitalize(),
-#             icon=icon,
-#             **kwargs,
-#         )
+class Obd2BleBinarySensorEntityConfig:
+    """Configuration for a command-backed binary sensor."""
+
+    def __init__(self, command: Command, icon: str | None = None) -> None:
+        self.command = command
+        self.description = BinarySensorEntityDescription(
+            key=command.name,
+            name=" ".join(command.name.replace("_", " ").split()).capitalize(),
+            icon=icon,
+        )
 
 
 class Obd2BleStatusBinarySensorEntityConfig:
