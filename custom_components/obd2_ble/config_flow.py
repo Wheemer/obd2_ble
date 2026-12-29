@@ -54,6 +54,7 @@ from .const import (
     CONF_UNIT,
     CONF_DEVICE_CLASS,
     CONF_STATE_CLASS,
+    CONF_ENTITY_TYPE,
 )
 from .obdii.transport_ble import TransportBLE
 from .obdii.transport_ble_identifiers import AVAILABLE_OBD2_CLASSES, BaseOBD2, advertisement_matches
@@ -421,6 +422,7 @@ class Obd2BleOptionsFlowHandler(config_entries.OptionsFlowWithReload):
                     CONF_UNIT: user_input.get(CONF_UNIT),
                     CONF_DEVICE_CLASS: user_input.get(CONF_DEVICE_CLASS),
                     CONF_STATE_CLASS: user_input.get(CONF_STATE_CLASS),
+                    CONF_ENTITY_TYPE: user_input.get(CONF_ENTITY_TYPE, "sensor"),
                 }
             )
 
@@ -442,6 +444,18 @@ class Obd2BleOptionsFlowHandler(config_entries.OptionsFlowWithReload):
             },
             data_schema=vol.Schema(
                 {
+                    vol.Required(
+                        CONF_ENTITY_TYPE,
+                        default=previous_config.get(CONF_ENTITY_TYPE, "sensor") if previous_config else "sensor",
+                    ): selector.SelectSelector(
+                        selector.SelectSelectorConfig(
+                            options=[
+                                {"value": "sensor", "label": "Sensor"},
+                                {"value": "binary_sensor", "label": "Binary sensor"},
+                            ],
+                            mode=selector.SelectSelectorMode.DROPDOWN,
+                        )
+                    ),
                     vol.Optional(
                         CONF_ICON,
                         default=previous_config.get(CONF_ICON) if previous_config

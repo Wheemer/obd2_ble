@@ -36,6 +36,7 @@ CONF_ICON = "icon"
 CONF_UNIT = "unit"
 CONF_DEVICE_CLASS = "device_class"
 CONF_STATE_CLASS = "state_class"
+CONF_ENTITY_TYPE = "entity_type"
 
 # Defaults
 DEFAULT_NAME = DOMAIN

@@ -21,6 +21,8 @@ from homeassistant.helpers.update_coordinator import CoordinatorEntity
 from . import Obd2BleConfigEntry
 from .const import (
     CONF_COMMANDS,
+    CONF_COMMAND,
+    CONF_ENTITY_TYPE,
     # CONF_ICON,
     # CONF_UNIT,
     # CONF_DEVICE_CLASS,
@@ -62,22 +64,19 @@ async def async_setup_entry(
 
     _LOGGER.debug("Configured commands %s", entry.options.get(CONF_COMMANDS))
 
-    # active_command_names: set[str] = set()
-    # binary_sensor_commands: list[Obd2BleBinarySensorEntityConfig] = []
-    # for command_config in entry.options.get(CONF_COMMANDS, []):
-    #     try:
-    #         command = veh_commands[command_config.get("command")]
-    #     except KeyError:
-    #         _LOGGER.error(f"Command {command_config.get('command')} not found in obdii.commands, skipping")
-    #     else:
-    #         active_command_names.add(command.name)
-    #         binary_sensor_commands.append(Obd2BleBinarySensorEntityConfig(
-    #             command=command,
-    #             icon=command_config.get(CONF_ICON) or None,
-    #             unit=command_config.get(CONF_UNIT) or None,
-    #             device_class=command_config.get(CONF_DEVICE_CLASS) or None,
-    #             state_class=command_config.get(CONF_STATE_CLASS) or None,
-    #         ))
+    binary_sensor_commands: list[Obd2BleBinarySensorEntityConfig] = []
+    for command_config in entry.options.get(CONF_COMMANDS, []):
+        if command_config.get(CONF_ENTITY_TYPE, "sensor") != "binary_sensor":
+            continue
+        try:
+            command = veh_commands[command_config[CONF_COMMAND]]
+        except KeyError:
+            _LOGGER.error("Command %s not found in obdii.commands, skipping", command_config.get(CONF_COMMAND))
+            continue
+        binary_sensor_commands.append(Obd2BleBinarySensorEntityConfig(
+            command=command,
+            icon=command_config.get("icon") or None,
+        ))
 
     # ent_reg = entity_registry.async_get(hass)
     # existing_registry_entries = entity_registry.async_entries_for_config_entry(ent_reg, entry.entry_id)
@@ -97,10 +96,10 @@ async def async_setup_entry(
     # entities: list[ObdBleBinarySensor | ObdBleStatusBinarySensor] = []
     entities: list[ObdBleStatusBinarySensor] = []
 
-    # entities.extend([
-    #     ObdBleBinarySensor(coordinator, entry, sensor)
-    #     for sensor in binary_sensor_commands
-    # ])
+    entities.extend(
+        ObdBleBinarySensor(coordinator, entry, config)
+        for config in binary_sensor_commands
+    )
 
     entities.append(ObdBleStatusBinarySensor(
         coordinator,
@@ -124,19 +123,16 @@ async def async_setup_entry(
 
     async_add_entities(entities)
 
-# class ObdBleBinarySensor(ObdBleEntity, BinarySensorEntity):
-#     """Config entry for obd2_ble binary sensors."""
+class ObdBleBinarySensor(CoordinatorEntity[Obd2BleDataUpdateCoordinator], BinarySensorEntity):
+    """A selected OBD command represented as an on/off entity."""
 
-#     def __init__(
-#         self,
-#         coordinator: Obd2BleDataUpdateCoordinator,
-#         config_entry,
-#         config: Obd2BleBinarySensorEntityConfig,
-#     ) -> None:
-#         """Initialize the sensor."""
-#         super().__init__(coordinator, config_entry, config.command, "sensor")
-#         self._config = config
-#         self.entity_description = config.description
+    def __init__(self, coordinator, config_entry, config) -> None:
+        super().__init__(coordinator)
+        self._command = config.command
+        self._config = config
+        self._attr_device_info = coordinator.device_info
+        self._attr_unique_id = f"{config_entry.data[CONF_ADDRESS]}-binary_sensor-{config.command.name}"
+        self.entity_description = config.description
 #         # self._description = config.description
 #         # self._attr_name = f"{NAME} {config.description.name}"
 #         # self._attr_device_class = config.description.device_class
@@ -144,20 +140,22 @@ async def async_setup_entry(
 #         # self._attr_state_class = config.description.state_class
 
 #     # async def async_update(self) -> None:
-#     def _handle_coordinator_update(self) -> None:
-#         try:
-#             data: Response | None = self.coordinator.data.get(str(self._command))
-#             _LOGGER.debug("Updating sensor %s with data: %s", str(self._command), data)
-#         except Exception as ex:
-#             _LOGGER.error(f"Error updating sensor {str(self._command)}: {ex}")
-#             self._attr_available = False
-#         else:
-#             if data is None:
-#                 _LOGGER.warning(f"No data available for sensor {str(self._command)}")
-#                 self._attr_available = False
-#             elif isinstance(data, Response):
-#                 self._attr_available = True
-#                 self._attr_is_on = data.value
+    async def async_added_to_hass(self) -> None:
+        self.coordinator.active_commands.add(self._command)
+        await super().async_added_to_hass()
+
+    async def async_will_remove_from_hass(self) -> None:
+        self.coordinator.active_commands.discard(self._command)
+        await super().async_will_remove_from_hass()
+
+    def _handle_coordinator_update(self) -> None:
+        data = self.coordinator.data.get(str(self._command)) if self.coordinator.data else None
+        if data is None:
+            self._attr_available = False
+        else:
+            self._attr_available = True
+            self._attr_is_on = bool(getattr(data, "value", data))
+        super()._handle_coordinator_update()
 
 #         super()._handle_coordinator_update()
 

@@ -22,6 +22,7 @@ from .const import (
     CONF_UNIT,
     CONF_DEVICE_CLASS,
     CONF_STATE_CLASS,
+    CONF_ENTITY_TYPE,
     ICON_KEYWORDS
 )
 from .coordinator import Obd2BleDataUpdateCoordinator
@@ -116,6 +117,8 @@ async def async_setup_entry(
     active_command_names: set[str] = set()
     sensor_commands: list[Obd2BleSensorEntityConfig] = []
     for command_config in entry.options.get(CONF_COMMANDS, []):
+        if command_config.get(CONF_ENTITY_TYPE, "sensor") != "sensor":
+            continue
         try:
             command = veh_commands[command_config.get("command")]
         except KeyError:
