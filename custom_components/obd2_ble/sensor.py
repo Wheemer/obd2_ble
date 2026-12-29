@@ -1,10 +1,9 @@
 """Sensor platform for OBD2 BLE."""
 
 import logging
+
 # from typing import Any
 from collections.abc import Iterable
-
-from obdii import Command, Response, commands as veh_commands
 
 from homeassistant.components.sensor import (
     SensorDeviceClass,
@@ -14,16 +13,18 @@ from homeassistant.components.sensor import (
 )
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import entity_registry
+from obdii import Command, Response
+from obdii import commands as veh_commands
 
 from . import Obd2BleConfigEntry
 from .const import (
     CONF_COMMANDS,
-    CONF_ICON,
-    CONF_UNIT,
     CONF_DEVICE_CLASS,
-    CONF_STATE_CLASS,
     CONF_ENTITY_TYPE,
-    ICON_KEYWORDS
+    CONF_ICON,
+    CONF_STATE_CLASS,
+    CONF_UNIT,
+    ICON_KEYWORDS,
 )
 from .coordinator import Obd2BleDataUpdateCoordinator
 from .entity import ObdBleEntity
@@ -44,7 +45,9 @@ def propose_icon_from_command(command: Command) -> str:
 def propose_sensor_state_class(command: Command) -> SensorStateClass | None:
     """Analyze OBD2 metrics using normalized unit collections."""
 
-    if isinstance(command.units, Iterable) and not isinstance(command.units, (str, bytes)):
+    if isinstance(command.units, Iterable) and not isinstance(
+        command.units, (str, bytes)
+    ):
         raw_units = list(command.units)
     else:
         raw_units = [command.units]
@@ -60,7 +63,9 @@ def propose_sensor_state_class(command: Command) -> SensorStateClass | None:
 
 
 def get_list_of_units(command: Command) -> list[str]:
-    if isinstance(command.units, Iterable) and not isinstance(command.units, (str, bytes)):
+    if isinstance(command.units, Iterable) and not isinstance(
+        command.units, (str, bytes)
+    ):
         return list(command.units)
     elif command.units is not None:
         return [str(command.units)]
@@ -71,7 +76,9 @@ def get_list_of_units(command: Command) -> list[str]:
 def propose_sensor_device_class(command: Command) -> SensorDeviceClass | None:
     """Analyze OBD2 metrics using normalized unit collections."""
 
-    if isinstance(command.units, Iterable) and not isinstance(command.units, (str, bytes)):
+    if isinstance(command.units, Iterable) and not isinstance(
+        command.units, (str, bytes)
+    ):
         raw_units = list(command.units)
     else:
         raw_units = [command.units]
@@ -96,7 +103,14 @@ def propose_sensor_device_class(command: Command) -> SensorDeviceClass | None:
 
 
 class Obd2BleSensorEntityConfig:
-    def __init__(self, command: Command, name: str|None=None, icon: str|None=None, unit: str|None=None, **kwargs) -> None:
+    def __init__(
+        self,
+        command: Command,
+        name: str | None = None,
+        icon: str | None = None,
+        unit: str | None = None,
+        **kwargs,
+    ) -> None:
         self.command = command
         self.description = SensorEntityDescription(
             key=command.name,
@@ -122,20 +136,28 @@ async def async_setup_entry(
         try:
             command = veh_commands[command_config.get("command")]
         except KeyError:
-            _LOGGER.error(f"Command {command_config.get('command')} not found in obdii.commands, skipping")
+            _LOGGER.error(
+                f"Command {command_config.get('command')} not found in obdii.commands, skipping"
+            )
         else:
             active_command_names.add(command.name)
-            sensor_commands.append(Obd2BleSensorEntityConfig(
-                command=command,
-                icon=command_config.get(CONF_ICON) or None,
-                unit=command_config.get(CONF_UNIT) or None,
-                device_class=command_config.get(CONF_DEVICE_CLASS) or None,
-                state_class=command_config.get(CONF_STATE_CLASS) or None,
-            ))
+            sensor_commands.append(
+                Obd2BleSensorEntityConfig(
+                    command=command,
+                    icon=command_config.get(CONF_ICON) or None,
+                    unit=command_config.get(CONF_UNIT) or None,
+                    device_class=command_config.get(CONF_DEVICE_CLASS) or None,
+                    state_class=command_config.get(CONF_STATE_CLASS) or None,
+                )
+            )
 
     ent_reg = entity_registry.async_get(hass)
-    existing_registry_entries = entity_registry.async_entries_for_config_entry(ent_reg, entry.entry_id)
-    _LOGGER.debug("Existing registry entries for this config entry: %s", existing_registry_entries)
+    existing_registry_entries = entity_registry.async_entries_for_config_entry(
+        ent_reg, entry.entry_id
+    )
+    _LOGGER.debug(
+        "Existing registry entries for this config entry: %s", existing_registry_entries
+    )
     for registered_entity in existing_registry_entries:
         # Unique ID signature from entity.py: f"{address}-sensor-{command.name}"
         unique_id_parts = registered_entity.unique_id.split("-sensor-")
@@ -144,15 +166,15 @@ async def async_setup_entry(
         registered_command_name = unique_id_parts[1]
         # If the tracking metric is not present in user options anymore, purge it entirely!
         if registered_command_name not in active_command_names:
-            _LOGGER.info("Evicting unselected tracking sensor: %s", registered_entity.entity_id)
+            _LOGGER.info(
+                "Evicting unselected tracking sensor: %s", registered_entity.entity_id
+            )
             ent_reg.async_remove(registered_entity.entity_id)
 
     coordinator = entry.runtime_data
-    entities = [
-        ObdBleSensor(coordinator, entry, sensor)
-        for sensor in sensor_commands
-    ]
+    entities = [ObdBleSensor(coordinator, entry, sensor) for sensor in sensor_commands]
     async_add_entities(entities)
+
 
 class ObdBleSensor(ObdBleEntity, SensorEntity):
     """Config entry for obd2_ble sensors."""
@@ -178,12 +200,12 @@ class ObdBleSensor(ObdBleEntity, SensorEntity):
         try:
             data: Response | None = self.coordinator.data.get(str(self._command))
             _LOGGER.debug("Updating sensor %s with data: %s", str(self._command), data)
-        except Exception as ex:
-            _LOGGER.error(f"Error updating sensor {str(self._command)}: {ex}")
+        except Exception as ex:  # noqa: BLE001
+            _LOGGER.error(f"Error updating sensor {self._command!s}: {ex}")
             self._attr_available = False
         else:
             if data is None:
-                _LOGGER.warning(f"No data available for sensor {str(self._command)}")
+                _LOGGER.warning(f"No data available for sensor {self._command!s}")
                 self._attr_available = False
             elif isinstance(data, Response):
                 self._attr_available = True

@@ -1,28 +1,27 @@
 """Sensor platform for OBD2 BLE."""
 
 import logging
-from typing import Callable
+from collections.abc import Callable
+
 # from typing import Any
 # from collections.abc import Iterable
-
 # from obdii import Command, Response, commands as veh_commands
-
 from homeassistant.components.binary_sensor import (
+    BinarySensorDeviceClass,
     BinarySensorEntity,
     BinarySensorEntityDescription,
-    BinarySensorDeviceClass,
 )
-
 from homeassistant.const import CONF_ADDRESS, EntityCategory
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
-from obdii import Command, commands as veh_commands
-# from homeassistant.helpers import entity_registry
+from obdii import Command
+from obdii import commands as veh_commands
 
+# from homeassistant.helpers import entity_registry
 from . import Obd2BleConfigEntry
 from .const import (
-    CONF_COMMANDS,
     CONF_COMMAND,
+    CONF_COMMANDS,
     CONF_ENTITY_TYPE,
     # CONF_ICON,
     # CONF_UNIT,
@@ -30,6 +29,7 @@ from .const import (
     # CONF_STATE_CLASS,
 )
 from .coordinator import Obd2BleDataUpdateCoordinator
+
 # from .entity import ObdBleEntity
 
 _LOGGER = logging.getLogger(__name__)
@@ -48,11 +48,14 @@ class Obd2BleBinarySensorEntityConfig:
 
 
 class Obd2BleStatusBinarySensorEntityConfig:
-    def __init__(self, function: Callable[[], bool], icon, name: str|None=None, **kwargs) -> None:
+    def __init__(
+        self, function: Callable[[], bool], icon, name: str | None = None, **kwargs
+    ) -> None:
         self.function = function
         self.description = BinarySensorEntityDescription(
             key=function.__name__,
-            name=name or " ".join(function.__name__.replace("_", " ").split()).capitalize(),
+            name=name
+            or " ".join(function.__name__.replace("_", " ").split()).capitalize(),
             icon=icon,
             entity_category=EntityCategory.DIAGNOSTIC,
             **kwargs,
@@ -73,12 +76,17 @@ async def async_setup_entry(
         try:
             command = veh_commands[command_config[CONF_COMMAND]]
         except KeyError:
-            _LOGGER.error("Command %s not found in obdii.commands, skipping", command_config.get(CONF_COMMAND))
+            _LOGGER.error(
+                "Command %s not found in obdii.commands, skipping",
+                command_config.get(CONF_COMMAND),
+            )
             continue
-        binary_sensor_commands.append(Obd2BleBinarySensorEntityConfig(
-            command=command,
-            icon=command_config.get("icon") or None,
-        ))
+        binary_sensor_commands.append(
+            Obd2BleBinarySensorEntityConfig(
+                command=command,
+                icon=command_config.get("icon") or None,
+            )
+        )
 
     # ent_reg = entity_registry.async_get(hass)
     # existing_registry_entries = entity_registry.async_entries_for_config_entry(ent_reg, entry.entry_id)
@@ -103,29 +111,36 @@ async def async_setup_entry(
         for config in binary_sensor_commands
     )
 
-    entities.append(ObdBleStatusBinarySensor(
-        coordinator,
-        entry,
-        Obd2BleStatusBinarySensorEntityConfig(
-            function=coordinator.ble_connected,
-            name="BLE Connected",
-            icon="mdi:bluetooth",
-            device_class=BinarySensorDeviceClass.CONNECTIVITY,
+    entities.append(
+        ObdBleStatusBinarySensor(
+            coordinator,
+            entry,
+            Obd2BleStatusBinarySensorEntityConfig(
+                function=coordinator.ble_connected,
+                name="BLE Connected",
+                icon="mdi:bluetooth",
+                device_class=BinarySensorDeviceClass.CONNECTIVITY,
+            ),
         )
-    ))
-    entities.append(ObdBleStatusBinarySensor(
-        coordinator,
-        entry,
-        Obd2BleStatusBinarySensorEntityConfig(
-            function=coordinator.car_connected,
-            icon="mdi:car",
-            device_class=BinarySensorDeviceClass.CONNECTIVITY,
+    )
+    entities.append(
+        ObdBleStatusBinarySensor(
+            coordinator,
+            entry,
+            Obd2BleStatusBinarySensorEntityConfig(
+                function=coordinator.car_connected,
+                icon="mdi:car",
+                device_class=BinarySensorDeviceClass.CONNECTIVITY,
+            ),
         )
-    ))
+    )
 
     async_add_entities(entities)
 
-class ObdBleBinarySensor(CoordinatorEntity[Obd2BleDataUpdateCoordinator], BinarySensorEntity):
+
+class ObdBleBinarySensor(
+    CoordinatorEntity[Obd2BleDataUpdateCoordinator], BinarySensorEntity
+):
     """A selected OBD command represented as an on/off entity."""
 
     def __init__(self, coordinator, config_entry, config) -> None:
@@ -133,15 +148,18 @@ class ObdBleBinarySensor(CoordinatorEntity[Obd2BleDataUpdateCoordinator], Binary
         self._command = config.command
         self._config = config
         self._attr_device_info = coordinator.device_info
-        self._attr_unique_id = f"{config_entry.data[CONF_ADDRESS]}-binary_sensor-{config.command.name}"
+        self._attr_unique_id = (
+            f"{config_entry.data[CONF_ADDRESS]}-binary_sensor-{config.command.name}"
+        )
         self.entity_description = config.description
-#         # self._description = config.description
-#         # self._attr_name = f"{NAME} {config.description.name}"
-#         # self._attr_device_class = config.description.device_class
-#         # self._attr_native_unit_of_measurement = config.description.native_unit_of_measurement
-#         # self._attr_state_class = config.description.state_class
 
-#     # async def async_update(self) -> None:
+    #         # self._description = config.description
+    #         # self._attr_name = f"{NAME} {config.description.name}"
+    #         # self._attr_device_class = config.description.device_class
+    #         # self._attr_native_unit_of_measurement = config.description.native_unit_of_measurement
+    #         # self._attr_state_class = config.description.state_class
+
+    #     # async def async_update(self) -> None:
     async def async_added_to_hass(self) -> None:
         self.coordinator.active_commands.add(self._command)
         await super().async_added_to_hass()
@@ -151,7 +169,11 @@ class ObdBleBinarySensor(CoordinatorEntity[Obd2BleDataUpdateCoordinator], Binary
         await super().async_will_remove_from_hass()
 
     def _handle_coordinator_update(self) -> None:
-        data = self.coordinator.data.get(str(self._command)) if self.coordinator.data else None
+        data = (
+            self.coordinator.data.get(str(self._command))
+            if self.coordinator.data
+            else None
+        )
         if data is None:
             self._attr_available = False
         else:
@@ -159,9 +181,13 @@ class ObdBleBinarySensor(CoordinatorEntity[Obd2BleDataUpdateCoordinator], Binary
             self._attr_is_on = bool(getattr(data, "value", data))
         super()._handle_coordinator_update()
 
+
 #         super()._handle_coordinator_update()
 
-class ObdBleStatusBinarySensor(CoordinatorEntity[Obd2BleDataUpdateCoordinator], BinarySensorEntity):
+
+class ObdBleStatusBinarySensor(
+    CoordinatorEntity[Obd2BleDataUpdateCoordinator], BinarySensorEntity
+):
     """Config entry for obd2_ble binary sensors."""
 
     def __init__(
@@ -182,9 +208,15 @@ class ObdBleStatusBinarySensor(CoordinatorEntity[Obd2BleDataUpdateCoordinator], 
     def _handle_coordinator_update(self) -> None:
         try:
             self._attr_is_on = self._config.function()
-            _LOGGER.debug("Updating sensor %s with data: %s", str(self._config.function.__name__), self._attr_is_on)
-        except Exception as ex:
-            _LOGGER.error(f"Error updating sensor {str(self._config.function.__name__)}: {ex}")
+            _LOGGER.debug(
+                "Updating sensor %s with data: %s",
+                str(self._config.function.__name__),
+                self._attr_is_on,
+            )
+        except Exception as ex:  # noqa: BLE001
+            _LOGGER.error(
+                f"Error updating sensor {self._config.function.__name__!s}: {ex}"
+            )
             self._attr_available = False
         else:
             self._attr_available = True

@@ -1,7 +1,7 @@
-from abc import ABC, abstractmethod
-from typing import TypedDict
-from glob import translate
 import re
+from abc import ABC, abstractmethod
+from glob import translate
+from typing import TypedDict
 
 from bleak.backends.scanner import AdvertisementData
 
@@ -66,7 +66,7 @@ class VlinkOBD2_BLE(BaseOBD2):
         """Provide BluetoothMatcher definition."""
         return [
             {
-            "local_name": "*Vlink*",
+                "local_name": "*Vlink*",
                 "service_uuid": "000018f0-0000-1000-8000-00805f9b34fb",
             },
             {
@@ -89,9 +89,7 @@ AVAILABLE_OBD2_CLASSES: list[type[BaseOBD2]] = [OBD2_BLE, VlinkOBD2_BLE]
 
 
 def advertisement_matches(
-    matcher: MatcherPattern,
-    adv_data: AdvertisementData,
-    mac_addr: str
+    matcher: MatcherPattern, adv_data: AdvertisementData, mac_addr: str
 ) -> bool:
     """Determine whether the given advertisement data matches the specified pattern.
     Args:
@@ -119,11 +117,13 @@ def advertisement_matches(
         if manufacturer_id not in adv_data.manufacturer_data:
             return False
 
-        if manufacturer_data_start := matcher.get("manufacturer_data_start"):
-            if not adv_data.manufacturer_data[manufacturer_id].startswith(
+        if (
+            (manufacturer_data_start := matcher.get("manufacturer_data_start"))
+            and not adv_data.manufacturer_data[manufacturer_id].startswith(
                 bytes(manufacturer_data_start)
-            ):
-                return False
+            )
+        ):
+            return False
 
     return not (
         (local_name := matcher.get("local_name"))

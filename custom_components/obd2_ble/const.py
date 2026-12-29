@@ -56,72 +56,63 @@ ICON_KEYWORDS: Final[dict[str, str]] = {
     "rpm": "mdi:engine",
     "speed": "mdi:speedometer",
     "velocity": "mdi:speedometer",
-
     # --- Temperature Metrics ---
     "temp": "mdi:thermometer",
     "temperature": "mdi:thermometer",
     "coolant": "mdi:thermometer",
-
     # --- Electrical / Battery Systems ---
     "voltage": "mdi:sine-wave",
     "volt": "mdi:sine-wave",
     "v": "mdi:sine-wave",
     "battery": "mdi:battery",
     "current": "mdi:current-ac",
-
     # --- Pressures & Gauges ---
     "pressure": "mdi:gauge",
     "bar": "mdi:gauge",
     "psi": "mdi:gauge",
     "kpa": "mdi:gauge",
     "vacuum": "mdi:gauge-empty",
-
     # --- Fuel & Air Dynamics ---
     "fuel": "mdi:gas-station",
     "ethanol": "mdi:gas-station",
-    "rate": "mdi:gas-station-outline",       # e.g., FUEL_RATE
-    "level": "mdi:water-percent",            # e.g., FUEL_LEVEL_INPUT_A_B
-    "ratio": "mdi:aspect-ratio",             # e.g., AIR_FUEL_EQUIV_RATIO
+    "rate": "mdi:gas-station-outline",  # e.g., FUEL_RATE
+    "level": "mdi:water-percent",  # e.g., FUEL_LEVEL_INPUT_A_B
+    "ratio": "mdi:aspect-ratio",  # e.g., AIR_FUEL_EQUIV_RATIO
     "equivalence": "mdi:aspect-ratio",
-    "maf": "mdi:air-filter",                 # Mass Air Flow
+    "maf": "mdi:air-filter",  # Mass Air Flow
     "flow": "mdi:air-filter",
     "air": "mdi:air-conditioner",
-    "throttle": "mdi:accelerator",           # Throttle positions
-    "egr": "mdi:pipe-valve",                 # Exhaust Gas Recirculation
-
+    "throttle": "mdi:accelerator",  # Throttle positions
+    "egr": "mdi:pipe-valve",  # Exhaust Gas Recirculation
     # --- Exhaust, Emissions & Environment ---
-    "sensor": "mdi:leak",                    # Generic fallback sensor
+    "sensor": "mdi:leak",  # Generic fallback sensor
     "sensors": "mdi:leak",
-    "o2": "mdi:molecule",                    # Oxygen sensors
-    "nox": "mdi:smog",                       # NOx emissions metrics
-    "particulate": "mdi:scooter",            # DPF (Diesel Particulate Filter)
+    "o2": "mdi:molecule",  # Oxygen sensors
+    "nox": "mdi:smog",  # NOx emissions metrics
+    "particulate": "mdi:scooter",  # DPF (Diesel Particulate Filter)
     "dpf": "mdi:smoke-detector-alert",
     "catalyst": "mdi:factory",
-
     # --- Odometers, Timers & Distances ---
     "time": "mdi:clock-outline",
     "runtime": "mdi:timer-outline",
     "count": "mdi:counter",
     "counters": "mdi:counter",
     "distance": "mdi:map-marker-distance",
-    "mil": "mdi:engine-outline",             # Malfunction Indicator Lamp distance
+    "mil": "mdi:engine-outline",  # Malfunction Indicator Lamp distance
     "odometer": "mdi:counter",
-
     # --- Engine Loads & Ratios ---
     "load": "mdi:weight",
     "torque": "mdi:torque",
-    "trim": "mdi:tune",                      # e.g., SHORT_TERM_FUEL_TRIM
+    "trim": "mdi:tune",  # e.g., SHORT_TERM_FUEL_TRIM
     "trims": "mdi:tune",
-    "advance": "mdi:angle-acute",            # Timing advance
-
+    "advance": "mdi:angle-acute",  # Timing advance
     # --- Vehicle Metadata (Mode 09) ---
-    "vin": "mdi:card-account-details",       # Vehicle Identification Number
-    "id": "mdi:identifier",                  # Calibration IDs
-    "cvn": "mdi:shield-check",               # Calibration Verification Number
-
+    "vin": "mdi:card-account-details",  # Vehicle Identification Number
+    "id": "mdi:identifier",  # Calibration IDs
+    "cvn": "mdi:shield-check",  # Calibration Verification Number
     # --- Trouble Codes (Mode 03 / Mode 04) ---
-    "dtc": "mdi:alert-octagon",              # Diagnostic Trouble Code strings
-    "clear": "mdi:alert-octagon-check",      # Clear DTC command
+    "dtc": "mdi:alert-octagon",  # Diagnostic Trouble Code strings
+    "clear": "mdi:alert-octagon-check",  # Clear DTC command
 }
 
 STARTUP_MESSAGE = f"""
