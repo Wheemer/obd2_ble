@@ -52,7 +52,12 @@ async def async_setup_entry(hass: HomeAssistant, entry: Obd2BleConfigEntry) -> b
     ) -> None:
         """Handle re-discovery of the device."""
         _LOGGER.debug("New service_info: %s - %s", service_info, change)
-        hass.async_create_task(coordinator.async_request_refresh())
+        # Only wake up early when the device comes back into range. Refreshing
+        # on every advertisement would poll the car every few seconds even
+        # with the ignition off and keep the adapter (and battery) awake.
+        if coordinator.out_of_range:
+            coordinator.out_of_range = False
+            hass.async_create_task(coordinator.async_request_refresh())
 
     # Stuff to do when cleaning up
     entry.async_on_unload(
@@ -60,7 +65,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: Obd2BleConfigEntry) -> b
             hass,
             _async_specific_device_found,
             {"address": entry.unique_id},
-            bluetooth.BluetoothScanningMode.ACTIVE,
+            bluetooth.BluetoothScanningMode.PASSIVE,
         )  # does the register callback, and returns a cancel callback for cleanup
     )
 
